@@ -306,10 +306,13 @@ fun SongSelectionScreen(
     analysisState: UiState<AnalysisResult>,
     selectedClip: ClipInfo?,
     onPickSong: () -> Unit,
+    onPreviewClip: (ClipInfo) -> Unit,
     onSelectClip: (ClipInfo) -> Unit,
     onRetry: () -> Unit,
     onStartRound: () -> Unit,
 ) {
+    var manualStartText by remember { mutableStateOf("") }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -376,6 +379,24 @@ fun SongSelectionScreen(
 
             is UiState.Success -> {
                 val result = state.data
+                val clipDuration = result.bestClip.durationSec.coerceAtLeast(1f)
+                val maxStart = (result.songDuration - clipDuration).coerceAtLeast(0f)
+
+                LaunchedEffect(result.jobId) {
+                    manualStartText = result.bestClip.startSec.toString()
+                }
+
+                fun buildManualClip(startSec: Float): ClipInfo {
+                    val clampedStart = startSec.coerceIn(0f, maxStart)
+                    return ClipInfo(
+                        startSec = clampedStart,
+                        endSec = clampedStart + clipDuration,
+                        durationSec = clipDuration,
+                        confidence = 0f,
+                        vocalEnergy = 0f,
+                    )
+                }
+
                 GlassCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -390,11 +411,12 @@ fun SongSelectionScreen(
                     // Best clip
                     Text("بهترین بخش وکال:", color = RbTextMuted, fontSize = 12.sp)
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        InfoChip("⏱ ${result.bestClip.timestampLabel}")
-                        InfoChip("🎤 وکال واضح")
-                        InfoChip("${result.bestClip.confidencePercent}% اطمینان")
-                    }
+                    AlternativeClipRow(
+                        clip = result.bestClip,
+                        isSelected = selectedClip == result.bestClip,
+                        onPreview = { onPreviewClip(result.bestClip) },
+                        onSelect = { onSelectClip(result.bestClip) },
+                    )
 
                     // Alternatives
                     if (result.alternatives.isNotEmpty()) {
@@ -405,9 +427,48 @@ fun SongSelectionScreen(
                             AlternativeClipRow(
                                 clip = alt,
                                 isSelected = alt == selectedClip,
+                                onPreview = { onPreviewClip(alt) },
                                 onSelect = { onSelectClip(alt) },
                             )
+                            Spacer(Modifier.height(8.dp))
                         }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text("انتخاب دستی:", color = RbTextMuted, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = manualStartText,
+                        onValueChange = { manualStartText = it.replace(',', '.') },
+                        placeholder = { Text("شروع برش بر حسب ثانیه") },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RbAccentPurple,
+                            unfocusedBorderColor = RbBorder,
+                            cursorColor = RbAccentPurple,
+                            focusedTextColor = RbTextPrimary,
+                            unfocusedTextColor = RbTextPrimary,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        singleLine = true,
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+                    val manualStart = manualStartText.toFloatOrNull()
+                    val manualClip = manualStart?.let { buildManualClip(it) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GhostButton(
+                            text = "▶ پیش‌نمایش دستی",
+                            onClick = { if (manualClip != null) onPreviewClip(manualClip) },
+                            enabled = manualClip != null,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PrimaryButton(
+                            text = "انتخاب دستی",
+                            onClick = { if (manualClip != null) onSelectClip(manualClip) },
+                            enabled = manualClip != null,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
                     Spacer(Modifier.height(12.dp))
@@ -446,6 +507,7 @@ fun RecordingScreen(
     player: Player,
     countdown: Int,
     recordingState: RecordingState,
+    processingState: UiState<String>,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
     onConfirm: () -> Unit,
@@ -495,6 +557,8 @@ fun RecordingScreen(
                 Text(
                     text = when {
                         countdown > 0 -> "آماده شو..."
+                        processingState is UiState.Loading -> "در حال ساخت نسخه معکوس..."
+                        processingState is UiState.Error -> "❌ ${processingState.message}"
                         recordingState.isRecording -> "در حال ضبط... ${recordingState.durationMs / 1000}s"
                         recordingState.isComplete -> "✅ ضبط کامل شد"
                         else -> "دکمه ضبط را فشار بده"
@@ -548,7 +612,7 @@ fun RecordingScreen(
         PrimaryButton(
             text = "تایید و ادامه →",
             onClick = onConfirm,
-            enabled = recordingState.isComplete,
+            enabled = recordingState.isComplete && processingState is UiState.Success,
         )
 
         Spacer(Modifier.height(24.dp))

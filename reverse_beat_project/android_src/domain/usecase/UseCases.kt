@@ -15,31 +15,9 @@ class AnalyzeSongUseCase @Inject constructor(
 ) {
     /**
      * Sends song to Python backend → returns best 6s vocal clip info.
-     * Falls back to a center-of-song heuristic if backend is unreachable.
      */
     suspend operator fun invoke(uri: Uri): AnalysisResult {
-        return try {
-            repo.analyzeSong(uri)
-        } catch (_: Exception) {
-            // Offline fallback: pick a few fixed candidate windows.
-            // This lets the game run without the Python backend.
-            val best = com.reversebeat.domain.model.ClipInfo(
-                startSec = 15f,
-                endSec = 21f,
-                durationSec = 6f,
-                confidence = 0.25f,
-                vocalEnergy = 0.25f,
-            )
-            com.reversebeat.domain.model.AnalysisResult(
-                jobId = "offline",
-                songDuration = 0f,
-                bestClip = best,
-                alternatives = listOf(
-                    best.copy(startSec = 30f, endSec = 36f, confidence = 0.20f),
-                    best.copy(startSec = 45f, endSec = 51f, confidence = 0.18f),
-                ),
-            )
-        }
+        return repo.analyzeSong(uri)
     }
 }
 
@@ -64,6 +42,16 @@ class ClipAndReverseUseCase @Inject constructor(
             repo.localClipAndReverse(songUri, startSec, durationSec)
         }
     }
+}
+
+class PreviewClipUseCase @Inject constructor(
+    private val repo: AudioRepository,
+) {
+    suspend operator fun invoke(
+        songUri: Uri,
+        startSec: Float,
+        durationSec: Float = 6f,
+    ): String = repo.previewClip(songUri, startSec, durationSec)
 }
 
 // ── Reverse Recording ─────────────────────────────────────────────────────────

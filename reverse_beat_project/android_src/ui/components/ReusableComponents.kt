@@ -269,7 +269,12 @@ fun ErrorCard(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-fun AlternativeClipRow(clip: ClipInfo, isSelected: Boolean, onSelect: () -> Unit) {
+fun AlternativeClipRow(
+    clip: ClipInfo,
+    isSelected: Boolean,
+    onPreview: () -> Unit,
+    onSelect: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -280,15 +285,22 @@ fun AlternativeClipRow(clip: ClipInfo, isSelected: Boolean, onSelect: () -> Unit
                 if (isSelected) RbAccentPurple.copy(alpha = 0.4f) else RbBorder,
                 RoundedCornerShape(8.dp),
             )
-            .clickable(onClick = onSelect)
             .padding(10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(clip.timestampLabel, color = RbTextPrimary, fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(clip.timestampLabel, color = RbTextPrimary, fontSize = 13.sp)
+            Spacer(Modifier.height(2.dp))
             Text("${clip.confidencePercent}%", color = RbTextMuted, fontSize = 12.sp)
-            if (isSelected) Text("✓", color = RbAccentPurple, fontSize = 14.sp)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = onPreview) {
+                Text("پخش", fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = onSelect) {
+                Text(if (isSelected) "انتخاب‌شده" else "انتخاب", fontSize = 12.sp)
+            }
         }
     }
 }

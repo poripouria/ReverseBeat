@@ -23,6 +23,7 @@ import javax.inject.Inject
 class GameViewModel @Inject constructor(
     private val analyzeSongUseCase: AnalyzeSongUseCase,
     private val clipAndReverseUseCase: ClipAndReverseUseCase,
+    private val previewClipUseCase: PreviewClipUseCase,
     private val reverseRecordingUseCase: ReverseRecordingUseCase,
     private val audioPlayerManager: AudioPlayerManager,
     private val audioRecorderManager: AudioRecorderManager,
@@ -141,6 +142,8 @@ class GameViewModel @Inject constructor(
 
     fun onSongSelected(song: SongFile) {
         _selectedSong.value = song
+        _selectedClip.value = null
+        _analysisState.value = UiState.Idle
         analyzeSong(song)
     }
 
@@ -163,6 +166,22 @@ class GameViewModel @Inject constructor(
 
     fun selectAlternativeClip(clip: ClipInfo) {
         _selectedClip.value = clip
+    }
+
+    fun previewClip(clip: ClipInfo) {
+        val song = _selectedSong.value ?: return
+        viewModelScope.launch {
+            try {
+                val previewPath = previewClipUseCase(
+                    songUri = song.uri,
+                    startSec = clip.startSec,
+                    durationSec = clip.durationSec,
+                )
+                audioPlayerManager.play(previewPath)
+            } catch (_: Exception) {
+                // Ignore preview failures; the judge can still choose the clip.
+            }
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -234,11 +253,19 @@ class GameViewModel @Inject constructor(
     }
 
     fun stopRecording() {
-        audioRecorderManager.stopRecording()
-        val recordingPath = audioRecorderManager.state.value.savedPath ?: return
-
-        // Auto-process: reverse the player's recording
         viewModelScope.launch {
+            _processingState.value = UiState.Loading
+            val recordingPath = try {
+                audioRecorderManager.stopRecording()
+            } catch (e: Exception) {
+                _processingState.value = UiState.Error(e.message ?: "Recording failed")
+                return@launch
+            } ?: run {
+                _processingState.value = UiState.Error("Recording path not ready")
+                return@launch
+            }
+
+            // Auto-process: reverse the player's recording
             _processingState.value = UiState.Loading
             try {
                 val doubleReversedPath = reverseRecordingUseCase(recordingPath)
@@ -308,6 +335,7 @@ class GameViewModel @Inject constructor(
 
     private fun advanceToNextTeam() {
         val session = _gameSession.value
+        if (session.teams.isEmpty()) return
         val nextTeamIndex = (session.currentTeamIndex + 1) % session.teams.size
 
         if (session.isGameOver) {
@@ -319,6 +347,7 @@ class GameViewModel @Inject constructor(
             currentTeamIndex = nextTeamIndex,
             currentRoundIndex = session.currentRoundIndex + 1,
         )
+        resetRoundUiState()
         // Back to song selection for next team
         advancePhase(GamePhase.SongSelection)
     }
@@ -336,17 +365,27 @@ class GameViewModel @Inject constructor(
     }
 
     fun resetGame() {
+        resetRoundUiState()
         _players.value = emptyList()
         _judgeId.value = null
-        _selectedSong.value = null
-        _analysisState.value = UiState.Idle
-        _selectedClip.value = null
-        _processingState.value = UiState.Idle
         _gameSession.value = GameSession(
             id = UUID.randomUUID().toString(),
             teams = emptyList(),
             judgePlayerId = "",
         )
+    }
+
+    private fun resetRoundUiState() {
+        countdownJob?.cancel()
+        guessTimerJob?.cancel()
+        _countdown.value = 0
+        _guessTimer.value = 30
+        stopPlayback()
+        audioRecorderManager.reset()
+        _selectedSong.value = null
+        _analysisState.value = UiState.Idle
+        _selectedClip.value = null
+        _processingState.value = UiState.Idle
     }
 
     override fun onCleared() {

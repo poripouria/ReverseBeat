@@ -63,6 +63,21 @@ class AudioRepository @Inject constructor(
         }
     }
 
+    suspend fun previewClip(
+        uri: Uri,
+        startSec: Float,
+        durationSec: Float = 6f,
+    ): String = withContext(Dispatchers.IO) {
+        val inputFile = copyUriToTempFile(uri)
+        val outFile = File(cacheDir, "preview_${UUID.randomUUID().toString().take(8)}.wav")
+        try {
+            LocalAudioProcessor.clipPreview(inputFile, outFile, startSec, durationSec)
+        } finally {
+            inputFile.delete()
+        }
+        outFile.absolutePath
+    }
+
     // ── Reverse player recording — returns local path ──────────────────────────
     suspend fun reverseRecording(recordingPath: String): String = withContext(Dispatchers.IO) {
         val recordingFile = File(recordingPath)

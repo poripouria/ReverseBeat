@@ -8,6 +8,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -40,7 +41,7 @@ class AudioPlayerManager @Inject constructor(
     fun play(filePath: String) {
         release()
         player = ExoPlayer.Builder(context).build().also { exo ->
-            exo.setMediaItem(MediaItem.fromUri("file://$filePath"))
+            exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(filePath))))
             exo.prepare()
             exo.playWhenReady = true
 
@@ -106,6 +107,7 @@ class AudioRecorderManager @Inject constructor(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var recordJob: Job? = null
     private var audioRecord: AudioRecord? = null
+    private var recordingResult: CompletableDeferred<String>? = null
 
     private val _state = MutableStateFlow(RecordingState())
     val state: StateFlow<RecordingState> = _state.asStateFlow()
@@ -118,6 +120,7 @@ class AudioRecorderManager @Inject constructor(
 
     fun startRecording() {
         recordJob?.cancel()
+        recordingResult = CompletableDeferred()
         _state.value = RecordingState(isRecording = true)
 
         recordJob = scope.launch {
@@ -174,19 +177,31 @@ class AudioRecorderManager @Inject constructor(
                     savedPath = outputFile.absolutePath,
                     waveformData = waveformBuffer.takeLast(28),
                 )
+                recordingResult?.complete(outputFile.absolutePath)
             }
         }
     }
 
-    fun stopRecording() {
+    suspend fun stopRecording(): String? {
         _state.value = _state.value.copy(isRecording = false)
-        // recordJob will exit the while loop and finalize
+        // recordJob will exit the while loop and finalize, then complete the path.
+        return recordingResult?.await()
     }
 
     fun release() {
         recordJob?.cancel()
         audioRecord?.release()
         audioRecord = null
+        recordingResult?.cancel()
+    }
+
+    fun reset() {
+        recordJob?.cancel()
+        audioRecord?.release()
+        audioRecord = null
+        recordingResult?.cancel()
+        recordingResult = null
+        _state.value = RecordingState()
     }
 
     private fun writeWav(pcm: ShortArray, output: File) {

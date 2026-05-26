@@ -35,6 +35,21 @@ object LocalAudioProcessor {
     }
 
     /**
+     * Extracts a preview clip without reversing it.
+     * Used so the judge can hear each suggestion before selecting it.
+     */
+    fun clipPreview(
+        inputFile: File,
+        outputFile: File,
+        startSec: Float,
+        durationSec: Float = 6f,
+    ) {
+        val pcm = decodeToPcm(inputFile, startSec, durationSec)
+        val normalized = normalizePcm(pcm)
+        writeWav(normalized, outputFile, sampleRate = 44100, channels = 1)
+    }
+
+    /**
      * Reverses an existing WAV or any decodable file. Simple single-pass.
      */
     fun reverseWav(inputFile: File, outputFile: File) {
