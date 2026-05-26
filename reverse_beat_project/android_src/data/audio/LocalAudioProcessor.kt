@@ -8,12 +8,25 @@ package com.reversebeat.data.audio
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import com.reversebeat.domain.model.AnalysisResult
+import com.reversebeat.domain.model.ClipInfo
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 object LocalAudioProcessor {
+
+    private const val DEFAULT_CLIP_DURATION_SEC = 6f
+    private const val MAX_ANALYSIS_DURATION_SEC = 10f * 60f
+
+    private data class VocalCandidate(
+        val startSec: Float,
+        val score: Float,
+        val energy: Float,
+    )
 
     // ── Public API ────────────────────────────────────────────────────────────
 
@@ -47,6 +60,132 @@ object LocalAudioProcessor {
         val pcm = decodeToPcm(inputFile, startSec, durationSec)
         val normalized = normalizePcm(pcm)
         writeWav(normalized, outputFile, sampleRate = 44100, channels = 1)
+    }
+
+    /**
+     * Fully local vocal-clip analysis.
+     * Uses RMS and zero-crossing features over sliding windows and returns
+     * best candidate plus alternatives.
+     */
+    fun analyzeSong(
+        inputFile: File,
+        clipDurationSec: Float = DEFAULT_CLIP_DURATION_SEC,
+    ): AnalysisResult {
+        val (sampleRate, durationFromMeta) = readAudioMeta(inputFile)
+        val maxDecodeDuration = durationFromMeta.coerceAtMost(MAX_ANALYSIS_DURATION_SEC)
+        val pcm = decodeToPcm(inputFile, startSec = 0f, maxDurationSec = maxDecodeDuration)
+
+        if (pcm.isEmpty()) {
+            val best = ClipInfo(
+                startSec = 0f,
+                endSec = clipDurationSec,
+                durationSec = clipDurationSec,
+                confidence = 0.01f,
+                vocalEnergy = 0f,
+            )
+            return AnalysisResult(
+                jobId = "local",
+                songDuration = 0f,
+                bestClip = best,
+                alternatives = emptyList(),
+            )
+        }
+
+        val durationSec = (pcm.size.toFloat() / sampleRate).coerceAtLeast(clipDurationSec)
+        val maxStartSec = (durationSec - clipDurationSec).coerceAtLeast(0f)
+
+        val searchStart = minOf(maxStartSec, maxOf(5f, durationSec * 0.08f))
+        val searchEnd = maxOf(searchStart, minOf(maxStartSec, durationSec * 0.82f))
+
+        val windowSize = (clipDurationSec * sampleRate).toInt().coerceAtLeast(1)
+        val stepSize = sampleRate.coerceAtLeast(1) // 1 second stride
+
+        val frames = mutableListOf<Pair<Float, Float>>() // rms, zcr
+        var i = 0
+        while (i + windowSize <= pcm.size) {
+            val rms = rmsNorm(pcm, i, i + windowSize)
+            val zcr = zcrNorm(pcm, i, i + windowSize)
+            frames.add(rms to zcr)
+            i += stepSize
+        }
+
+        if (frames.isEmpty()) {
+            val best = ClipInfo(
+                startSec = 0f,
+                endSec = clipDurationSec,
+                durationSec = clipDurationSec,
+                confidence = 0.1f,
+                vocalEnergy = 0f,
+            )
+            return AnalysisResult(
+                jobId = "local",
+                songDuration = durationSec,
+                bestClip = best,
+                alternatives = emptyList(),
+            )
+        }
+
+        val energyThreshold = percentile(frames.map { it.first }, 35f)
+
+        val candidates = mutableListOf<VocalCandidate>()
+        var startSec = 0f
+        for ((rms, zcr) in frames) {
+            if (startSec in searchStart..searchEnd) {
+                if (rms >= energyThreshold * 0.75f) {
+                    val zcrScore = (1f - (abs(zcr - 0.08f) / 0.08f)).coerceIn(0f, 1f)
+                    val energyScore = (rms / (energyThreshold * 1.8f + 1e-6f)).coerceIn(0f, 1f)
+                    val positionRatio = if (durationSec <= 0f) 0.5f else startSec / durationSec
+                    val positionScore = when {
+                        positionRatio < 0.12f -> 0.55f
+                        positionRatio <= 0.75f -> 1f
+                        else -> 0.7f
+                    }
+                    val score = 0.55f * energyScore + 0.30f * zcrScore + 0.15f * positionScore
+                    candidates += VocalCandidate(startSec = startSec, score = score, energy = rms)
+                }
+            }
+            startSec += 1f
+        }
+
+        val ranked = if (candidates.isEmpty()) {
+            listOf(
+                VocalCandidate(
+                    startSec = maxStartSec / 2f,
+                    score = 0.25f,
+                    energy = frames.maxOf { it.first },
+                )
+            )
+        } else {
+            dedupeByGap(candidates.sortedByDescending { it.score }, minGapSec = 8f)
+        }
+
+        val scoreMin = ranked.minOf { it.score }
+        val scoreMax = ranked.maxOf { it.score }
+
+        fun toClip(candidate: VocalCandidate): ClipInfo {
+            val normalized = if (scoreMax - scoreMin < 1e-4f) {
+                0.55f
+            } else {
+                ((candidate.score - scoreMin) / (scoreMax - scoreMin)).coerceIn(0f, 1f)
+            }
+            val confidence = (0.35f + normalized * 0.6f).coerceIn(0.35f, 0.95f)
+            val start = candidate.startSec.coerceIn(0f, maxStartSec)
+            return ClipInfo(
+                startSec = start,
+                endSec = (start + clipDurationSec).coerceAtMost(durationSec),
+                durationSec = clipDurationSec,
+                confidence = confidence,
+                vocalEnergy = candidate.energy,
+            )
+        }
+
+        val best = toClip(ranked.first())
+        return AnalysisResult(
+            jobId = "local",
+            songDuration = durationSec,
+            bestClip = best,
+            alternatives = ranked.drop(1).take(4).map(::toClip),
+        )
     }
 
     /**
@@ -173,6 +312,68 @@ object LocalAudioProcessor {
             right--
         }
         return result
+    }
+
+    private fun rmsNorm(pcm: ShortArray, start: Int, end: Int): Float {
+        if (end <= start) return 0f
+        var sum = 0.0
+        for (i in start until end) {
+            val v = pcm[i].toDouble() / Short.MAX_VALUE
+            sum += v * v
+        }
+        return sqrt(sum / (end - start)).toFloat()
+    }
+
+    private fun zcrNorm(pcm: ShortArray, start: Int, end: Int): Float {
+        if (end - start <= 1) return 0f
+        var crossings = 0
+        var prev = pcm[start]
+        for (i in start + 1 until end) {
+            val cur = pcm[i]
+            if ((prev >= 0 && cur < 0) || (prev < 0 && cur >= 0)) crossings++
+            prev = cur
+        }
+        return crossings.toFloat() / (end - start - 1)
+    }
+
+    private fun percentile(values: List<Float>, percentile: Float): Float {
+        if (values.isEmpty()) return 0f
+        val sorted = values.sorted()
+        val idx = ((percentile.coerceIn(0f, 100f) / 100f) * (sorted.size - 1)).toInt()
+        return sorted[idx]
+    }
+
+    private fun dedupeByGap(candidates: List<VocalCandidate>, minGapSec: Float): List<VocalCandidate> {
+        val out = mutableListOf<VocalCandidate>()
+        for (candidate in candidates) {
+            val tooClose = out.any { abs(it.startSec - candidate.startSec) < minGapSec }
+            if (!tooClose) out += candidate
+        }
+        return out
+    }
+
+    private fun readAudioMeta(file: File): Pair<Int, Float> {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var sr = 44100
+            var durationSec = 0f
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                if (fmt.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        sr = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    }
+                    if (fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                        durationSec = fmt.getLong(MediaFormat.KEY_DURATION) / 1_000_000f
+                    }
+                    break
+                }
+            }
+            sr to durationSec.coerceAtLeast(DEFAULT_CLIP_DURATION_SEC)
+        } finally {
+            extractor.release()
+        }
     }
 
     private fun normalizePcm(pcm: ShortArray, targetAmplitude: Short = 28000): ShortArray {

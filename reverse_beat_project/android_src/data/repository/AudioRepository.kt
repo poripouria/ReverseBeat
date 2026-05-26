@@ -31,15 +31,13 @@ class AudioRepository @Inject constructor(
     private val cacheDir: File
         get() = File(context.cacheDir, "reverse_beat").also { it.mkdirs() }
 
-    // ── Analyze song — sends file to Python backend ────────────────────────────
+    // ── Analyze song — fully local on-device ──────────────────────────────────
     suspend fun analyzeSong(uri: Uri): AnalysisResult = withContext(Dispatchers.IO) {
-        val tempFile = copyUriToTempFile(uri)
+        val inputFile = copyUriToTempFile(uri)
         try {
-            val part = buildFilePart(tempFile, "file")
-            val response = api.analyzeSong(part)
-            response.toDomain()
+            LocalAudioProcessor.analyzeSong(inputFile)
         } finally {
-            tempFile.delete()
+            inputFile.delete()
         }
     }
 

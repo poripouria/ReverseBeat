@@ -14,7 +14,7 @@ class AnalyzeSongUseCase @Inject constructor(
     private val repo: AudioRepository,
 ) {
     /**
-     * Sends song to Python backend → returns best 6s vocal clip info.
+     * Fully local vocal analysis on the phone.
      */
     suspend operator fun invoke(uri: Uri): AnalysisResult {
         return repo.analyzeSong(uri)
@@ -27,7 +27,6 @@ class ClipAndReverseUseCase @Inject constructor(
 ) {
     /**
      * Extracts clip from song and reverses it.
-     * Tries backend first; falls back to on-device processor.
      * Returns local file path of the reversed WAV.
      */
     suspend operator fun invoke(
@@ -35,12 +34,7 @@ class ClipAndReverseUseCase @Inject constructor(
         startSec: Float,
         durationSec: Float = 6f,
     ): String {
-        return try {
-            repo.clipAndReverse(songUri, startSec, durationSec)
-        } catch (e: Exception) {
-            // Backend unavailable — process locally (slightly lower quality)
-            repo.localClipAndReverse(songUri, startSec, durationSec)
-        }
+        return repo.localClipAndReverse(songUri, startSec, durationSec)
     }
 }
 
@@ -63,11 +57,7 @@ class ReverseRecordingUseCase @Inject constructor(
      * Returns local file path of the double-reversed WAV.
      */
     suspend operator fun invoke(recordingPath: String): String {
-        return try {
-            repo.reverseRecording(recordingPath)
-        } catch (e: Exception) {
-            repo.localReverseRecording(recordingPath)
-        }
+        return repo.localReverseRecording(recordingPath)
     }
 }
 
