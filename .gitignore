@@ -1,0 +1,50 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.patch
+*.diff
+
+# Android / Gradle
+.gradle/
+build/
+*/build/
+local.properties
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aar
+*.jks
+*.keystore
+
+# Python
+.venv/
+venv/
+ENV/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific
+reverse_beat_project/backend/app/__pycache__/
+reverse_beat_project/android_src/build/

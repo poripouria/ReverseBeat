@@ -1,0 +1,357 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/GameViewModel.kt
+// Central state management — MVVM with StateFlow and Clean Architecture
+// ─────────────────────────────────────────────────────────────────────────────
+package com.reversebeat.ui
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.reversebeat.data.audio.AudioPlayerManager
+import com.reversebeat.data.audio.AudioRecorderManager
+import com.reversebeat.domain.model.*
+import com.reversebeat.domain.usecase.*
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import java.util.UUID
+import javax.inject.Inject
+
+@HiltViewModel
+class GameViewModel @Inject constructor(
+    private val analyzeSongUseCase: AnalyzeSongUseCase,
+    private val clipAndReverseUseCase: ClipAndReverseUseCase,
+    private val reverseRecordingUseCase: ReverseRecordingUseCase,
+    private val audioPlayerManager: AudioPlayerManager,
+    private val audioRecorderManager: AudioRecorderManager,
+) : ViewModel() {
+
+    // ── Game Session State ────────────────────────────────────────────────────
+
+    private val _gameSession = MutableStateFlow(
+        GameSession(
+            id = UUID.randomUUID().toString(),
+            teams = emptyList(),
+            judgePlayerId = "",
+        )
+    )
+    val gameSession: StateFlow<GameSession> = _gameSession.asStateFlow()
+
+    // ── Player Registration State ─────────────────────────────────────────────
+
+    private val _players = MutableStateFlow<List<Player>>(emptyList())
+    val players: StateFlow<List<Player>> = _players.asStateFlow()
+
+    private val _judgeId = MutableStateFlow<String?>(null)
+    val judgeId: StateFlow<String?> = _judgeId.asStateFlow()
+
+    // ── Song Analysis State ───────────────────────────────────────────────────
+
+    private val _selectedSong = MutableStateFlow<SongFile?>(null)
+    val selectedSong: StateFlow<SongFile?> = _selectedSong.asStateFlow()
+
+    private val _analysisState = MutableStateFlow<UiState<AnalysisResult>>(UiState.Idle)
+    val analysisState: StateFlow<UiState<AnalysisResult>> = _analysisState.asStateFlow()
+
+    private val _selectedClip = MutableStateFlow<ClipInfo?>(null)
+    val selectedClip: StateFlow<ClipInfo?> = _selectedClip.asStateFlow()
+
+    // ── Audio Playback State ──────────────────────────────────────────────────
+
+    val playerState: StateFlow<AudioPlayerState> = audioPlayerManager.state
+
+    // ── Recording State ───────────────────────────────────────────────────────
+
+    val recordingState: StateFlow<RecordingState> = audioRecorderManager.state
+
+    // ── Processing State (reversal) ───────────────────────────────────────────
+
+    private val _processingState = MutableStateFlow<UiState<String>>(UiState.Idle)
+    val processingState: StateFlow<UiState<String>> = _processingState.asStateFlow()
+
+    // ── Countdown Timer ───────────────────────────────────────────────────────
+
+    private val _countdown = MutableStateFlow(0)
+    val countdown: StateFlow<Int> = _countdown.asStateFlow()
+
+    private val _guessTimer = MutableStateFlow(30)
+    val guessTimer: StateFlow<Int> = _guessTimer.asStateFlow()
+
+    private var countdownJob: Job? = null
+    private var guessTimerJob: Job? = null
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // PLAYER REGISTRATION
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun addPlayer(name: String) {
+        if (name.isBlank()) return
+        val newPlayer = Player(
+            id = UUID.randomUUID().toString(),
+            name = name.trim(),
+            teamId = -1, // unassigned
+        )
+        _players.value = _players.value + newPlayer
+    }
+
+    fun removePlayer(playerId: String) {
+        _players.value = _players.value.filter { it.id != playerId }
+    }
+
+    fun setJudge(playerId: String) {
+        _judgeId.value = playerId
+    }
+
+    fun autoAssignTeams(): Boolean {
+        val allPlayers = _players.value
+        val judge = _judgeId.value
+
+        // Remove judge from player pool
+        val gamePlayers = allPlayers.filter { it.id != judge }
+        if (gamePlayers.size < 4 || gamePlayers.size % 2 != 0) return false
+
+        // Shuffle and split into pairs
+        val shuffled = gamePlayers.shuffled()
+        val teamSize = 2
+        val teams = shuffled.chunked(teamSize).mapIndexed { index, chunk ->
+            val color = TeamColor.values()[index % TeamColor.values().size]
+            val teamName = ('A' + index).toString()
+            Team(
+                id = index + 1,
+                name = teamName,
+                players = chunk.mapIndexed { i, player ->
+                    player.copy(teamId = index + 1)
+                },
+                color = color,
+            )
+        }
+
+        _gameSession.value = _gameSession.value.copy(
+            teams = teams,
+            judgePlayerId = judge ?: "",
+        )
+        return true
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SONG SELECTION & ANALYSIS
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun onSongSelected(song: SongFile) {
+        _selectedSong.value = song
+        analyzeSong(song)
+    }
+
+    private fun analyzeSong(song: SongFile) {
+        viewModelScope.launch {
+            _analysisState.value = UiState.Loading
+            try {
+                val result = analyzeSongUseCase(song.uri)
+                _analysisState.value = UiState.Success(result)
+                _selectedClip.value = result.bestClip
+            } catch (e: Exception) {
+                _analysisState.value = UiState.Error(e.message ?: "Analysis failed")
+            }
+        }
+    }
+
+    fun retryAnalysis() {
+        _selectedSong.value?.let { analyzeSong(it) }
+    }
+
+    fun selectAlternativeClip(clip: ClipInfo) {
+        _selectedClip.value = clip
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // ROUND MANAGEMENT
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun startRound() {
+        val song = _selectedSong.value ?: return
+        val clip = _selectedClip.value ?: return
+        val session = _gameSession.value
+        val team = session.currentTeam
+
+        // Prepare the reversed clip
+        viewModelScope.launch {
+            _processingState.value = UiState.Loading
+            try {
+                val reversedPath = clipAndReverseUseCase(
+                    songUri = song.uri,
+                    startSec = clip.startSec,
+                    durationSec = clip.durationSec,
+                )
+                // Create new round
+                val round = Round(
+                    roundNumber = session.currentRoundIndex + 1,
+                    team = team,
+                    songFile = song,
+                    selectedClip = clip,
+                    reversedClipPath = reversedPath,
+                )
+                updateCurrentRound(round)
+                _processingState.value = UiState.Success(reversedPath)
+                advancePhase(GamePhase.PlayForPlayer1(team, round.roundNumber))
+            } catch (e: Exception) {
+                _processingState.value = UiState.Error(e.message ?: "Processing failed")
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // AUDIO PLAYBACK
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun playReversedClip() {
+        val path = _gameSession.value.currentRound?.reversedClipPath ?: return
+        audioPlayerManager.play(path)
+    }
+
+    fun playDoubleReversed() {
+        val path = _gameSession.value.currentRound?.doubleReversedPath ?: return
+        audioPlayerManager.play(path)
+    }
+
+    fun stopPlayback() = audioPlayerManager.stop()
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // RECORDING
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun startCountdownThenRecord() {
+        countdownJob?.cancel()
+        countdownJob = viewModelScope.launch {
+            for (i in 3 downTo 1) {
+                _countdown.value = i
+                delay(900)
+            }
+            _countdown.value = 0
+            audioRecorderManager.startRecording()
+        }
+    }
+
+    fun stopRecording() {
+        audioRecorderManager.stopRecording()
+        val recordingPath = audioRecorderManager.state.value.savedPath ?: return
+
+        // Auto-process: reverse the player's recording
+        viewModelScope.launch {
+            _processingState.value = UiState.Loading
+            try {
+                val doubleReversedPath = reverseRecordingUseCase(recordingPath)
+                val updated = _gameSession.value.currentRound?.copy(
+                    playerRecordingPath = recordingPath,
+                    doubleReversedPath = doubleReversedPath,
+                ) ?: return@launch
+                updateCurrentRound(updated)
+                _processingState.value = UiState.Success(doubleReversedPath)
+            } catch (e: Exception) {
+                _processingState.value = UiState.Error(e.message ?: "Reverse failed")
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // GUESS PHASE
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun startGuessTimer() {
+        guessTimerJob?.cancel()
+        _guessTimer.value = 30
+        guessTimerJob = viewModelScope.launch {
+            while (_guessTimer.value > 0) {
+                delay(1000)
+                _guessTimer.value--
+            }
+        }
+    }
+
+    fun submitGuess(songName: String, artistName: String) {
+        guessTimerJob?.cancel()
+        val updated = _gameSession.value.currentRound?.copy(
+            player2Answer = songName,
+            player2Artist = artistName,
+        ) ?: return
+        updateCurrentRound(updated)
+        val session = _gameSession.value
+        advancePhase(
+            GamePhase.Scoring(session.currentTeam, updated.roundNumber)
+        )
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SCORING
+    // ─────────────────────────────────────────────────────────────────────────
+
+    fun awardScore(teamId: Int, delta: Int) {
+        val session = _gameSession.value
+        val round = session.currentRound ?: return
+        if (round.team.id != teamId) return
+
+        val newScore = maxOf(0, round.scoreAwarded + delta)
+        updateCurrentRound(round.copy(scoreAwarded = newScore))
+    }
+
+    fun confirmRoundScore() {
+        val session = _gameSession.value
+        val updated = session.currentRound?.copy(completed = true) ?: return
+        updateCurrentRound(updated)
+        advanceToNextTeam()
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // NAVIGATION
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun advanceToNextTeam() {
+        val session = _gameSession.value
+        val nextTeamIndex = (session.currentTeamIndex + 1) % session.teams.size
+
+        if (session.isGameOver) {
+            advancePhase(GamePhase.GameOver)
+            return
+        }
+
+        _gameSession.value = session.copy(
+            currentTeamIndex = nextTeamIndex,
+            currentRoundIndex = session.currentRoundIndex + 1,
+        )
+        // Back to song selection for next team
+        advancePhase(GamePhase.SongSelection)
+    }
+
+    private fun advancePhase(phase: GamePhase) {
+        _gameSession.value = _gameSession.value.copy(phase = phase)
+    }
+
+    private fun updateCurrentRound(round: Round) {
+        val session = _gameSession.value
+        val rounds = session.rounds.toMutableList()
+        val idx = rounds.indexOfFirst { it.roundNumber == round.roundNumber && it.team.id == round.team.id }
+        if (idx >= 0) rounds[idx] = round else rounds.add(round)
+        _gameSession.value = session.copy(rounds = rounds)
+    }
+
+    fun resetGame() {
+        _players.value = emptyList()
+        _judgeId.value = null
+        _selectedSong.value = null
+        _analysisState.value = UiState.Idle
+        _selectedClip.value = null
+        _processingState.value = UiState.Idle
+        _gameSession.value = GameSession(
+            id = UUID.randomUUID().toString(),
+            teams = emptyList(),
+            judgePlayerId = "",
+        )
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        audioPlayerManager.release()
+        audioRecorderManager.release()
+    }
+}

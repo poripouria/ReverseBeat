@@ -1,0 +1,58 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// data/remote/AudioApiService.kt
+// Retrofit interface for Python backend
+// ─────────────────────────────────────────────────────────────────────────────
+package com.reversebeat.data.remote
+
+import okhttp3.MultipartBody
+import okhttp3.ResponseBody
+import retrofit2.http.*
+
+interface AudioApiService {
+
+    @Multipart
+    @POST("analyze")
+    suspend fun analyzeSong(
+        @Part file: MultipartBody.Part,
+    ): AnalysisResponse
+
+    @Multipart
+    @POST("clip-and-reverse")
+    suspend fun clipAndReverse(
+        @Part file: MultipartBody.Part,
+        @Query("start_sec") startSec: Float,
+        @Query("duration_sec") durationSec: Float = 6.0f,
+    ): ResponseBody
+
+    @Multipart
+    @POST("reverse-recording")
+    suspend fun reverseRecording(
+        @Part file: MultipartBody.Part,
+    ): ResponseBody
+
+    @GET("health")
+    suspend fun health(): HealthResponse
+}
+
+// ── DTO models ────────────────────────────────────────────────────────────────
+data class AnalysisResponse(
+    val job_id: String,
+    val song_duration: Float,
+    val best_clip: ClipDto,
+    val alternatives: List<ClipDto> = emptyList(),
+    val message: String = "",
+)
+
+data class ClipDto(
+    val start_sec: Float,
+    val end_sec: Float,
+    val duration: Float = 6f,
+    val confidence: Float,
+    val vocal_energy: Float,
+)
+
+data class HealthResponse(
+    val status: String,
+    val version: String,
+    val engine_ready: Boolean,
+)

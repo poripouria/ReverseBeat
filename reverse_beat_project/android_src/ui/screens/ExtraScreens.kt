@@ -1,0 +1,324 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/screens/ExtraScreens.kt
+// Screens that were previously inlined in MainActivity
+// ─────────────────────────────────────────────────────────────────────────────
+package com.reversebeat.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Divider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.reversebeat.domain.model.AudioPlayerState
+import com.reversebeat.domain.model.GameSession
+import com.reversebeat.domain.model.Player
+import com.reversebeat.domain.model.Team
+import com.reversebeat.ui.components.GhostButton
+import com.reversebeat.ui.components.GlassCard
+import com.reversebeat.ui.components.PrimaryButton
+import com.reversebeat.ui.components.ScreenHeader
+import com.reversebeat.ui.components.TeamBadge
+import com.reversebeat.ui.theme.RbAccentPurple
+import com.reversebeat.ui.theme.RbBackground
+import com.reversebeat.ui.theme.RbBorder
+import com.reversebeat.ui.theme.RbTextMuted
+import com.reversebeat.ui.theme.RbTextPrimary
+
+@Composable
+fun PlayForPlayer1Screen(
+    team: Team,
+    player1: Player,
+    playerState: AudioPlayerState,
+    onPlay: () -> Unit,
+    onStop: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(24.dp))
+        TeamBadge(team = team)
+        Spacer(Modifier.height(10.dp))
+        ScreenHeader(
+            title = "🎧 پخش برای ${player1.name}",
+            subtitle = "فقط ${player1.name} این صدا را می‌شنود",
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("وضعیت پخش", color = RbTextMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+
+            LinearProgressIndicator(
+                progress = { playerState.progressFraction.coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!playerState.isPlaying) {
+                    GhostButton(text = "▶ پخش", onClick = onPlay, modifier = Modifier.weight(1f))
+                } else {
+                    GhostButton(text = "⏹ توقف", onClick = onStop, modifier = Modifier.weight(1f))
+                }
+                GhostButton(text = "↩ تکرار", onClick = onPlay, modifier = Modifier.weight(1f))
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        PrimaryButton(text = "ادامه →", onClick = onNext)
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun Player2GuessScreen(
+    team: Team,
+    player2: Player,
+    guessTimer: Int,
+    playerState: AudioPlayerState,
+    songAnswer: String,
+    artistAnswer: String,
+    onSongAnswerChange: (String) -> Unit,
+    onArtistAnswerChange: (String) -> Unit,
+    onPlayResult: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(24.dp))
+        TeamBadge(team = team)
+        Spacer(Modifier.height(10.dp))
+
+        ScreenHeader(
+            title = "🤔 حدس ${player2.name}",
+            subtitle = "زمان باقی‌مانده: ${guessTimer}s",
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        GlassCard {
+            Text("پخش نتیجه", color = RbTextMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+
+            LinearProgressIndicator(
+                progress = { playerState.progressFraction.coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton(text = "▶ پخش", onClick = onPlayResult, modifier = Modifier.weight(1f))
+                GhostButton(text = "⏹ توقف", onClick = { /* handled via ViewModel stop in host */ }, enabled = false, modifier = Modifier.weight(1f))
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        GlassCard {
+            Text("حدس شما", color = RbTextMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = songAnswer,
+                onValueChange = onSongAnswerChange,
+                placeholder = { Text("نام آهنگ", color = RbTextMuted) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = RbAccentPurple,
+                    unfocusedBorderColor = RbBorder,
+                    cursorColor = RbAccentPurple,
+                    focusedTextColor = RbTextPrimary,
+                    unfocusedTextColor = RbTextPrimary,
+                ),
+                shape = RoundedCornerShape(10.dp),
+                singleLine = true,
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = artistAnswer,
+                onValueChange = onArtistAnswerChange,
+                placeholder = { Text("نام خواننده/آرتیست", color = RbTextMuted) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = RbAccentPurple,
+                    unfocusedBorderColor = RbBorder,
+                    cursorColor = RbAccentPurple,
+                    focusedTextColor = RbTextPrimary,
+                    unfocusedTextColor = RbTextPrimary,
+                ),
+                shape = RoundedCornerShape(10.dp),
+                singleLine = true,
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        PrimaryButton(text = "ثبت حدس →", onClick = onSubmit)
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun ScoringScreen(
+    session: GameSession,
+    onAwardScore: (Int, Int) -> Unit,
+    onNextRound: () -> Unit,
+    onEndGame: () -> Unit,
+) {
+    val team = session.currentTeam
+    val currentRound = session.currentRound
+    val score = currentRound?.scoreAwarded ?: 0
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(24.dp))
+        TeamBadge(team = team)
+        Spacer(Modifier.height(10.dp))
+        ScreenHeader(title = "✅ امتیازدهی", subtitle = "امتیاز این راند را تعیین کنید")
+
+        Spacer(Modifier.height(18.dp))
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("امتیاز راند", color = RbTextMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(RbAccentPurple.copy(alpha = 0.10f))
+                    .padding(vertical = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "$score",
+                    color = RbTextPrimary,
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton(
+                    text = "−1",
+                    onClick = { onAwardScore(team.id, -1) },
+                    modifier = Modifier.weight(1f),
+                )
+                GhostButton(
+                    text = "+1",
+                    onClick = { onAwardScore(team.id, 1) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Divider(color = RbBorder, thickness = 0.5.dp)
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                text = "توجه: امتیاز نهایی در لیدربورد بر اساس راندها محاسبه می‌شود.",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GhostButton(
+                text = "🎵 راند بعدی",
+                onClick = onNextRound,
+                modifier = Modifier.weight(1f),
+            )
+            PrimaryButton(
+                text = "تایید امتیاز",
+                onClick = onEndGame,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun TutorialScreen(onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(24.dp))
+        ScreenHeader(title = "📖 آموزش بازی", subtitle = "Reverse Beat چطور بازی می‌شه؟")
+
+        Spacer(Modifier.height(16.dp))
+
+        GlassCard {
+            Text("1) بازیکنان را اضافه کنید و یک داور انتخاب کنید.", color = RbTextPrimary, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("2) تیم‌ها را بسازید و برای هر تیم یک آهنگ انتخاب کنید.", color = RbTextPrimary, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("3) ابتدا نسخهٔ ریورس‌شده برای بازیکن ۱ پخش می‌شود.", color = RbTextPrimary, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("4) بازیکن ۱ همان را با صدا ضبط می‌کند؛ سیستم دوباره ریورس می‌کند.", color = RbTextPrimary, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("5) بازیکن ۲ آهنگ/آرتیست را حدس می‌زند و سپس امتیازدهی انجام می‌شود.", color = RbTextPrimary, fontSize = 14.sp)
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        PrimaryButton(text = "بازگشت", onClick = onBack)
+
+        Spacer(Modifier.height(24.dp))
+    }
+}

@@ -1,0 +1,639 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/screens/HomeScreen.kt
+// Animated home screen with glassmorphism style
+// ─────────────────────────────────────────────────────────────────────────────
+package com.reversebeat.ui.screens
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.reversebeat.domain.model.*
+import com.reversebeat.ui.components.*
+import com.reversebeat.ui.theme.*
+
+@Composable
+fun HomeScreen(
+    onStartGame: () -> Unit,
+    onHowToPlay: () -> Unit,
+) {
+    // Entrance animation
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground),
+    ) {
+        // ── Decorative blurred orbs ──────────────────────────────
+        DecorativeOrbs()
+
+        // ── Content ──────────────────────────────────────────────
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(600)) + slideInVertically(
+                    tween(600), initialOffsetY = { -40 }
+                ),
+            ) {
+                AppLogo()
+            }
+
+            Spacer(Modifier.height(32.dp))
+
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(800, delayMillis = 200)) + slideInVertically(
+                    tween(600, delayMillis = 200), initialOffsetY = { 40 }
+                ),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Reverse Beat",
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RbTextPrimary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "آهنگ رو برعکس بشنو · حدس بزن!",
+                        fontSize = 16.sp,
+                        color = RbTextMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(56.dp))
+
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(900, delayMillis = 400)),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    PrimaryButton(
+                        text = "🎮 شروع بازی",
+                        onClick = onStartGame,
+                    )
+                    GhostButton(
+                        text = "📖 آموزش بازی",
+                        onClick = onHowToPlay,
+                    )
+                }
+            }
+        }
+
+        // Version tag
+        Text(
+            text = "v1.0 · حداقل ۴ بازیکن",
+            fontSize = 12.sp,
+            color = RbTextMuted.copy(alpha = 0.5f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 24.dp),
+        )
+    }
+}
+
+@Composable
+private fun AppLogo() {
+    val infiniteTransition = rememberInfiniteTransition(label = "logo")
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(
+            tween(2000, easing = EaseInOut),
+            RepeatMode.Reverse,
+        ),
+        label = "pulse",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(100.dp)
+            .scale(pulse)
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(RbAccentPurple, RbAccentCyan),
+                )
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = "🎵", fontSize = 44.sp)
+    }
+}
+
+@Composable
+private fun DecorativeOrbs() {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Top-left orb
+        Box(
+            modifier = Modifier
+                .size(200.dp)
+                .offset(x = (-60).dp, y = (-60).dp)
+                .blur(80.dp)
+                .clip(CircleShape)
+                .background(RbAccentPurple.copy(alpha = 0.25f))
+        )
+        // Bottom-right orb
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(220.dp)
+                .offset(x = 60.dp, y = 60.dp)
+                .blur(80.dp)
+                .clip(CircleShape)
+                .background(RbAccentCyan.copy(alpha = 0.20f))
+        )
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/screens/PlayerRegistrationScreen.kt
+// ─────────────────────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerRegistrationScreen(
+    players: List<Player>,
+    judgeId: String?,
+    teams: List<Team>,
+    onAddPlayer: (String) -> Unit,
+    onRemovePlayer: (String) -> Unit,
+    onSetJudge: (String) -> Unit,
+    onAutoAssign: () -> Unit,
+    onNext: () -> Unit,
+) {
+    var newPlayerName by remember { mutableStateOf("") }
+    val canProceed = players.size >= 4
+    val gamePlayers = players.filter { it.id != judgeId }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(24.dp))
+
+        ScreenHeader(
+            title = "👥 ثبت بازیکنان",
+            subtitle = "حداقل ۴ نفر · تعداد باید زوج باشد",
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        // ── Add player ─────────────────────────────────────────
+        GlassCard {
+            Text("بازیکنان (${players.size})", color = RbTextMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+
+            // Player chips
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                players.forEach { player ->
+                    PlayerChip(
+                        player = player,
+                        isJudge = player.id == judgeId,
+                        onRemove = { onRemovePlayer(player.id) },
+                        onSetJudge = { onSetJudge(player.id) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = newPlayerName,
+                    onValueChange = { newPlayerName = it },
+                    placeholder = { Text("نام بازیکن جدید", color = RbTextMuted) },
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = RbAccentPurple,
+                        unfocusedBorderColor = RbBorder,
+                        cursorColor = RbAccentPurple,
+                        focusedTextColor = RbTextPrimary,
+                        unfocusedTextColor = RbTextPrimary,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    singleLine = true,
+                )
+                IconButton(
+                    onClick = {
+                        onAddPlayer(newPlayerName)
+                        newPlayerName = ""
+                    },
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(RbAccentPurple.copy(alpha = 0.15f)),
+                ) {
+                    Text("+", fontSize = 24.sp, color = RbAccentPurple)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // ── Teams preview ──────────────────────────────────────
+        if (teams.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                teams.forEach { team ->
+                    TeamCard(team = team, modifier = Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        if (gamePlayers.size >= 4 && gamePlayers.size % 2 == 0) {
+            GhostButton(
+                text = "🎲 تقسیم تیمی خودکار",
+                onClick = onAutoAssign,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        PrimaryButton(
+            text = "انتخاب آهنگ ←",
+            onClick = onNext,
+            enabled = canProceed && teams.isNotEmpty(),
+        )
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/screens/SongSelectionScreen.kt
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun SongSelectionScreen(
+    team: Team,
+    selectedSong: SongFile?,
+    analysisState: UiState<AnalysisResult>,
+    selectedClip: ClipInfo?,
+    onPickSong: () -> Unit,
+    onSelectClip: (ClipInfo) -> Unit,
+    onRetry: () -> Unit,
+    onStartRound: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(24.dp))
+
+        TeamBadge(team = team)
+        Spacer(Modifier.height(8.dp))
+        ScreenHeader(title = "🎵 انتخاب آهنگ", subtitle = "داور فایل موسیقی را انتخاب می‌کند")
+        Spacer(Modifier.height(20.dp))
+
+        // ── File picker card ───────────────────────────────────
+        GlassCard(
+            onClick = onPickSong,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+            ) {
+                Text(
+                    text = if (selectedSong != null) "✅" else "📁",
+                    fontSize = 40.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = selectedSong?.displayName ?: "برای انتخاب فایل کلیک کنید",
+                    color = if (selectedSong != null) RbTextPrimary else RbTextMuted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+                if (selectedSong == null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("MP3 · WAV · AAC", color = RbTextMuted, fontSize = 12.sp)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // ── Analysis result ────────────────────────────────────
+        when (val state = analysisState) {
+            is UiState.Loading -> {
+                GlassCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            color = RbAccentPurple,
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Column {
+                            Text("🤖 پردازش هوشمند صدا...", color = RbTextPrimary, fontSize = 14.sp)
+                            Text("تشخیص بهترین بخش وکال", color = RbTextMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            is UiState.Success -> {
+                val result = state.data
+                GlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("🤖 پردازش هوشمند", color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        SuccessBadge("آماده")
+                    }
+                    Spacer(Modifier.height(12.dp))
+
+                    // Best clip
+                    Text("بهترین بخش وکال:", color = RbTextMuted, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        InfoChip("⏱ ${result.bestClip.timestampLabel}")
+                        InfoChip("🎤 وکال واضح")
+                        InfoChip("${result.bestClip.confidencePercent}% اطمینان")
+                    }
+
+                    // Alternatives
+                    if (result.alternatives.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("گزینه‌های دیگر:", color = RbTextMuted, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        result.alternatives.forEach { alt ->
+                            AlternativeClipRow(
+                                clip = alt,
+                                isSelected = alt == selectedClip,
+                                onSelect = { onSelectClip(alt) },
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GhostButton(text = "🔄 تلاش مجدد", onClick = onRetry, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+
+            is UiState.Error -> {
+                ErrorCard(message = state.message, onRetry = onRetry)
+            }
+
+            else -> {}
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        PrimaryButton(
+            text = "شروع راند ←",
+            onClick = onStartRound,
+            enabled = selectedClip != null,
+        )
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/screens/RecordingScreen.kt
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun RecordingScreen(
+    team: Team,
+    player: Player,
+    countdown: Int,
+    recordingState: RecordingState,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(24.dp))
+        TeamBadge(team = team)
+        Spacer(Modifier.height(8.dp))
+        ScreenHeader(
+            title = "🎙 ضبط صدای ${player.name}",
+            subtitle = "همان صدا را دقیقاً تقلید کن",
+        )
+
+        Spacer(Modifier.height(32.dp))
+
+        // ── Countdown / Recording display ──────────────────────
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            ) {
+                AnimatedContent(
+                    targetState = when {
+                        countdown > 0 -> countdown.toString()
+                        recordingState.isComplete -> "✅"
+                        recordingState.isRecording -> "🎙"
+                        else -> "آماده"
+                    },
+                    label = "countdown",
+                ) { state ->
+                    Text(
+                        text = state,
+                        fontSize = if (state.length == 1 && state[0].isDigit()) 64.sp else 48.sp,
+                        color = RbAccentPurple,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    text = when {
+                        countdown > 0 -> "آماده شو..."
+                        recordingState.isRecording -> "در حال ضبط... ${recordingState.durationMs / 1000}s"
+                        recordingState.isComplete -> "✅ ضبط کامل شد"
+                        else -> "دکمه ضبط را فشار بده"
+                    },
+                    color = RbTextMuted,
+                    fontSize = 14.sp,
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                // Waveform visualizer
+                WaveformVisualizer(
+                    waveformData = recordingState.waveformData,
+                    isActive = recordingState.isRecording,
+                    modifier = Modifier.fillMaxWidth().height(60.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // ── Controls ───────────────────────────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (!recordingState.isRecording && !recordingState.isComplete) {
+                GhostButton(
+                    text = "⏺ شروع ضبط",
+                    onClick = onStartRecording,
+                    enabled = countdown == 0,
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (recordingState.isRecording) {
+                GhostButton(
+                    text = "⏹ توقف",
+                    onClick = onStopRecording,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            GhostButton(
+                text = "↩ تکرار",
+                onClick = onStartRecording,
+                enabled = !recordingState.isRecording,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        PrimaryButton(
+            text = "تایید و ادامه →",
+            onClick = onConfirm,
+            enabled = recordingState.isComplete,
+        )
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/screens/LeaderboardScreen.kt
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun LeaderboardScreen(
+    session: GameSession,
+    onPlayAgain: () -> Unit,
+) {
+    val ranked = session.rankedTeams()
+    val winner = ranked.firstOrNull()
+
+    Box(modifier = Modifier.fillMaxSize().background(RbBackground)) {
+        ConfettiOverlay()
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(40.dp))
+
+            Text("🎉", fontSize = 56.sp)
+            Spacer(Modifier.height(12.dp))
+            Text("بازی تموم شد!", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = RbTextPrimary)
+            Text("نتایج نهایی", fontSize = 14.sp, color = RbTextMuted)
+
+            Spacer(Modifier.height(24.dp))
+
+            // ── Winner card ────────────────────────────────────
+            winner?.let { (team, score) ->
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = RbAccentPurple.copy(alpha = 0.4f),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    ) {
+                        Text("🏆 برنده", color = RbGold, fontSize = 13.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(team.displayName, color = RbTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            team.players.joinToString(" · ") { it.name },
+                            color = RbTextMuted,
+                            fontSize = 13.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text("$score امتیاز", color = RbGold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ── Leaderboard ────────────────────────────────────
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("LEADERBOARD", color = RbTextMuted, fontSize = 11.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.height(12.dp))
+
+                ranked.forEachIndexed { index, (team, score) ->
+                    LeaderboardRow(
+                        rank = index + 1,
+                        team = team,
+                        score = score,
+                    )
+                    if (index < ranked.size - 1) {
+                        Divider(color = RbBorder, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            PrimaryButton(text = "🔄 بازی مجدد", onClick = onPlayAgain)
+
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
