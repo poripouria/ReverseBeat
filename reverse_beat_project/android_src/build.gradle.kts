@@ -98,25 +98,3 @@ dependencies {
     androidTestImplementation(libs.compose.ui.test.junit4)
 }
 
-afterEvaluate {
-    fun wireKspTask(kspTaskName: String, variant: String) {
-        val kspTask = tasks.findByName(kspTaskName) ?: return
-
-        val depNames = listOf(
-            "merge${variant}Assets",
-            "compress${variant}Assets",
-            "merge${variant}JniLibFolders",
-            "merge${variant}NativeLibs",
-            "mergeExtDex${variant}",
-            "mergeLibDex${variant}",
-            "check${variant}DuplicateClasses",
-        )
-
-        depNames.mapNotNull { tasks.findByName(it) }.forEach { dep ->
-            kspTask.dependsOn(dep)
-        }
-    }
-
-    wireKspTask("kspDebugKotlin", "Debug")
-    wireKspTask("kspReleaseKotlin", "Release")
-}
