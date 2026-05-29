@@ -152,8 +152,9 @@ fun ScreenHeader(title: String, subtitle: String) {
 }
 
 @Composable
-fun TeamBadge(team: Team) {
+fun TeamBadge(team: Team, roundNumber: Int? = null) {
     val color = TeamColors[team.id] ?: RbAccentPurple
+    val roundLabel = if (roundNumber != null) "راند $roundNumber" else "راند"
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -162,7 +163,7 @@ fun TeamBadge(team: Team) {
             .padding(horizontal = 12.dp, vertical = 5.dp),
     ) {
         Text(
-            text = "${team.displayName} · راند",
+            text = "${team.displayName} · $roundLabel",
             color = color,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
@@ -199,6 +200,7 @@ fun TeamCard(team: Team, modifier: Modifier = Modifier) {
 fun PlayerChip(
     player: Player,
     isJudge: Boolean,
+    onEdit: () -> Unit,
     onRemove: () -> Unit,
     onSetJudge: () -> Unit,
 ) {
@@ -213,7 +215,7 @@ fun PlayerChip(
                 if (isJudge) RbGold.copy(alpha = 0.35f) else RbBorder,
                 RoundedCornerShape(20.dp),
             )
-            .clickable(onClick = onSetJudge)
+            .clickable(onClick = onEdit)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -222,6 +224,7 @@ fun PlayerChip(
             text = if (isJudge) "👑" else "⬤",
             fontSize = if (isJudge) 14.sp else 10.sp,
             color = if (isJudge) RbGold else RbAccentPurple,
+            modifier = Modifier.clickable(onClick = onSetJudge),
         )
         Text(player.name, color = RbTextPrimary, fontSize = 13.sp)
         Text(
@@ -272,6 +275,7 @@ fun ErrorCard(message: String, onRetry: () -> Unit) {
 fun AlternativeClipRow(
     clip: ClipInfo,
     isSelected: Boolean,
+    displayLabel: String? = null,
     onPreview: () -> Unit,
     onSelect: () -> Unit,
 ) {
@@ -290,7 +294,7 @@ fun AlternativeClipRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(clip.timestampLabel, color = RbTextPrimary, fontSize = 13.sp)
+            Text(displayLabel ?: clip.timestampLabel, color = RbTextPrimary, fontSize = 13.sp)
             Spacer(Modifier.height(2.dp))
             Text("${clip.confidencePercent}%", color = RbTextMuted, fontSize = 12.sp)
         }

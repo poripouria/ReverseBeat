@@ -80,6 +80,7 @@ data class Round(
     val songFile: SongFile?,
     val selectedClip: ClipInfo?,
     val reversedClipPath: String? = null,
+    val rawReversedClipPath: String? = null,
     val playerRecordingPath: String? = null,
     val doubleReversedPath: String? = null,
     val player2Answer: String? = null,

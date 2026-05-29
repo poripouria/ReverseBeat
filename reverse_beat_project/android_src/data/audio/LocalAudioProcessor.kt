@@ -20,7 +20,7 @@ import kotlin.math.sqrt
 object LocalAudioProcessor {
 
     private const val DEFAULT_CLIP_DURATION_SEC = 6f
-    private const val MAX_ANALYSIS_DURATION_SEC = 10f * 60f
+    private const val MAX_ANALYSIS_DURATION_SEC = 4f * 60f
 
     private data class VocalCandidate(
         val startSec: Float,
@@ -42,6 +42,22 @@ object LocalAudioProcessor {
      * Works on MP3/AAC/WAV — decodes via MediaCodec.
      */
     fun clipAndReverse(
+        inputFile: File,
+        outputFile: File,
+        startSec: Float,
+        durationSec: Float = 6f,
+    ) {
+        val data = decodeToPcm(inputFile, startSec, durationSec)
+        val reversed = reversePcm(data.pcm, data.channels)
+        val obfuscated = applyReverseMask(reversed, data.sampleRate, data.channels)
+        val normalized = normalizePcm(obfuscated)
+        writeWav(normalized, outputFile, sampleRate = data.sampleRate, channels = data.channels)
+    }
+
+    /**
+     * Same as clipAndReverse, but without the masking filter.
+     */
+    fun clipAndReverseRaw(
         inputFile: File,
         outputFile: File,
         startSec: Float,
@@ -143,7 +159,7 @@ object LocalAudioProcessor {
         val searchEnd = maxOf(searchStart, minOf(maxStartSec, durationSec * 0.82f))
 
         val windowSize = (clipDurationSec * sampleRate * channels).toInt().coerceAtLeast(channels)
-        val stepSize = (sampleRate * channels).coerceAtLeast(channels) // 1 second stride
+        val stepSize = (sampleRate * channels * 2).coerceAtLeast(channels) // 2 second stride
 
         val frames = mutableListOf<Pair<Float, Float>>() // rms, zcr
         var i = 0
@@ -365,6 +381,47 @@ object LocalAudioProcessor {
             right -= frameSize
         }
         return result
+    }
+
+    /**
+     * Make reversed audio slightly harder to recognize by applying a light
+     * low-pass filter plus a short echo. Keeps pitch intact.
+     */
+    private fun applyReverseMask(pcm: ShortArray, sampleRate: Int, channels: Int): ShortArray {
+        if (pcm.isEmpty()) return pcm
+        val frameSize = channels.coerceAtLeast(1)
+        val output = pcm.copyOf()
+
+        // One-pole low-pass per channel
+        val alpha = 0.18f
+        val prev = FloatArray(frameSize)
+        var i = 0
+        while (i < output.size) {
+            for (c in 0 until frameSize) {
+                val idx = i + c
+                if (idx >= output.size) break
+                val x = output[idx].toFloat()
+                val y = prev[c] + alpha * (x - prev[c])
+                prev[c] = y
+                output[idx] = y.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+            i += frameSize
+        }
+
+        // Short echo to blur transient clarity
+        val delayFrames = (sampleRate * 0.03f).toInt().coerceAtLeast(1)
+        val delaySamples = delayFrames * frameSize
+        val mix = 0.28f
+        i = delaySamples
+        while (i < output.size) {
+            val wet = output[i - delaySamples].toInt()
+            val dry = output[i].toInt()
+            val mixed = (dry + (wet * mix)).toInt()
+            output[i] = mixed.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            i += 1
+        }
+
+        return output
     }
 
     private fun rmsNorm(pcm: ShortArray, start: Int, end: Int): Float {

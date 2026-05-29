@@ -29,6 +29,7 @@ class GameViewModel @Inject constructor(
     private val audioRecorderManager: AudioRecorderManager,
 ) : ViewModel() {
 
+
     // ── Game Session State ────────────────────────────────────────────────────
 
     private val _gameSession = MutableStateFlow(
@@ -88,16 +89,28 @@ class GameViewModel @Inject constructor(
     private var analysisJob: Job? = null
 
     private val autoConfidenceThreshold = 0.95f
+    private val clipPadSec = 1f
+
+    init {
+        seedDefaultPlayers()
+    }
+
+    private fun toPlaybackWindow(clip: ClipInfo): Pair<Float, Float> {
+        val start = (clip.startSec - clipPadSec).coerceAtLeast(0f)
+        val duration = clip.durationSec + clipPadSec * 2f
+        return start to duration
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // PLAYER REGISTRATION
     // ─────────────────────────────────────────────────────────────────────────
 
     fun addPlayer(name: String) {
-        if (name.isBlank()) return
+        val trimmed = name.trim()
+        val finalName = if (trimmed.isNotEmpty()) trimmed else "Player${nextDefaultPlayerNumber()}"
         val newPlayer = Player(
             id = UUID.randomUUID().toString(),
-            name = name.trim(),
+            name = finalName,
             teamId = -1, // unassigned
         )
         _players.value = _players.value + newPlayer
@@ -105,6 +118,14 @@ class GameViewModel @Inject constructor(
 
     fun removePlayer(playerId: String) {
         _players.value = _players.value.filter { it.id != playerId }
+    }
+
+    fun renamePlayer(playerId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isBlank()) return
+        _players.value = _players.value.map { player ->
+            if (player.id == playerId) player.copy(name = trimmed) else player
+        }
     }
 
     fun setJudge(playerId: String) {
@@ -186,10 +207,11 @@ class GameViewModel @Inject constructor(
         val song = _selectedSong.value ?: return
         viewModelScope.launch {
             try {
+                val (startSec, durationSec) = toPlaybackWindow(clip)
                 val previewPath = previewClipUseCase(
                     songUri = song.uri,
-                    startSec = clip.startSec,
-                    durationSec = clip.durationSec,
+                    startSec = startSec,
+                    durationSec = durationSec,
                 )
                 audioPlayerManager.play(previewPath)
             } catch (_: Exception) {
@@ -204,6 +226,7 @@ class GameViewModel @Inject constructor(
 
     fun startRound() {
         if (_processingState.value is UiState.Loading) return
+        stopPlayback()
         val song = _selectedSong.value ?: return
         val clip = _selectedClip.value ?: return
         val session = _gameSession.value
@@ -214,10 +237,11 @@ class GameViewModel @Inject constructor(
         viewModelScope.launch {
             _processingState.value = UiState.Loading
             try {
+                val (startSec, durationSec) = toPlaybackWindow(clip)
                 val reversedPath = clipAndReverseUseCase(
                     songUri = song.uri,
-                    startSec = clip.startSec,
-                    durationSec = clip.durationSec,
+                    startSec = startSec,
+                    durationSec = durationSec,
                 )
                 // Create new round
                 val round = Round(
@@ -250,6 +274,25 @@ class GameViewModel @Inject constructor(
         audioPlayerManager.play(path)
     }
 
+    fun playOriginalClip() {
+        val round = _gameSession.value.currentRound
+        val song = round?.songFile ?: _selectedSong.value ?: return
+        val clip = round?.selectedClip ?: _selectedClip.value ?: return
+        viewModelScope.launch {
+            try {
+                val (startSec, durationSec) = toPlaybackWindow(clip)
+                val previewPath = previewClipUseCase(
+                    songUri = song.uri,
+                    startSec = startSec,
+                    durationSec = durationSec,
+                )
+                audioPlayerManager.play(previewPath)
+            } catch (_: Exception) {
+                // Ignore playback failures for optional reveal.
+            }
+        }
+    }
+
     fun stopPlayback() = audioPlayerManager.stop()
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -259,6 +302,7 @@ class GameViewModel @Inject constructor(
     fun startCountdownThenRecord() {
         countdownJob?.cancel()
         countdownJob = viewModelScope.launch {
+            stopPlayback()
             for (i in 3 downTo 1) {
                 _countdown.value = i
                 delay(900)
@@ -345,6 +389,14 @@ class GameViewModel @Inject constructor(
         advanceToNextTeam()
     }
 
+    fun endGame() {
+        val session = _gameSession.value
+        val updated = session.currentRound?.copy(completed = true)
+        if (updated != null) updateCurrentRound(updated)
+        stopPlayback()
+        advancePhase(GamePhase.GameOver)
+    }
+
     fun requestManualSelection() {
         _manualSelection.value = true
         advancePhase(GamePhase.SongSelection)
@@ -387,13 +439,31 @@ class GameViewModel @Inject constructor(
 
     fun resetGame() {
         resetRoundUiState()
-        _players.value = emptyList()
+        seedDefaultPlayers()
         _judgeId.value = null
         _gameSession.value = GameSession(
             id = UUID.randomUUID().toString(),
             teams = emptyList(),
             judgePlayerId = "",
         )
+    }
+
+    private fun seedDefaultPlayers() {
+        _players.value = (1..4).map { idx ->
+            Player(
+                id = UUID.randomUUID().toString(),
+                name = "Player$idx",
+                teamId = -1,
+            )
+        }
+    }
+
+    private fun nextDefaultPlayerNumber(): Int {
+        val regex = Regex("^Player(\\d+)$")
+        val max = _players.value.mapNotNull { player ->
+            regex.matchEntire(player.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }.maxOrNull() ?: _players.value.size
+        return max + 1
     }
 
     private fun resetRoundUiState() {

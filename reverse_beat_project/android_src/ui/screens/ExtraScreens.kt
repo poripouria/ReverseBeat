@@ -41,12 +41,14 @@ import com.reversebeat.ui.components.TeamBadge
 import com.reversebeat.ui.theme.RbAccentPurple
 import com.reversebeat.ui.theme.RbBackground
 import com.reversebeat.ui.theme.RbBorder
+import com.reversebeat.ui.theme.RbGold
 import com.reversebeat.ui.theme.RbTextMuted
 import com.reversebeat.ui.theme.RbTextPrimary
 
 @Composable
 fun PlayForPlayer1Screen(
     team: Team,
+    roundNumber: Int,
     player1: Player,
     playerState: AudioPlayerState,
     onPlay: () -> Unit,
@@ -62,7 +64,7 @@ fun PlayForPlayer1Screen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team)
+        TeamBadge(team = team, roundNumber = roundNumber)
         Spacer(Modifier.height(10.dp))
         ScreenHeader(
             title = "🎧 پخش برای ${player1.name}",
@@ -116,6 +118,7 @@ fun PlayForPlayer1Screen(
 @Composable
 fun Player2GuessScreen(
     team: Team,
+    roundNumber: Int,
     player2: Player,
     guessTimer: Int,
     playerState: AudioPlayerState,
@@ -134,7 +137,7 @@ fun Player2GuessScreen(
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team)
+        TeamBadge(team = team, roundNumber = roundNumber)
         Spacer(Modifier.height(10.dp))
 
         ScreenHeader(
@@ -216,12 +219,17 @@ fun Player2GuessScreen(
 fun ScoringScreen(
     session: GameSession,
     onAwardScore: (Int, Int) -> Unit,
+    onPlayOriginal: () -> Unit,
     onNextRound: () -> Unit,
     onEndGame: () -> Unit,
 ) {
     val team = session.currentTeam
     val currentRound = session.currentRound
     val score = currentRound?.scoreAwarded ?: 0
+    val roundNumber = currentRound?.roundNumber ?: (session.currentRoundIndex + 1)
+    val history = session.rounds
+        .filter { it.completed }
+        .sortedBy { it.roundNumber }
 
     Column(
         modifier = Modifier
@@ -230,7 +238,7 @@ fun ScoringScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team)
+        TeamBadge(team = team, roundNumber = roundNumber)
         Spacer(Modifier.height(10.dp))
         ScreenHeader(title = "✅ امتیازدهی", subtitle = "امتیاز این راند را تعیین کنید")
 
@@ -275,6 +283,13 @@ fun ScoringScreen(
             Divider(color = RbBorder, thickness = 0.5.dp)
             Spacer(Modifier.height(8.dp))
 
+            GhostButton(
+                text = "▶ اصل آهنگ",
+                onClick = onPlayOriginal,
+            )
+
+            Spacer(Modifier.height(8.dp))
+
             Text(
                 text = "توجه: امتیاز نهایی در لیدربورد بر اساس راندها محاسبه می‌شود.",
                 color = RbTextMuted,
@@ -282,16 +297,55 @@ fun ScoringScreen(
             )
         }
 
+        if (history.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("تاریخچه راندها", color = RbTextMuted, fontSize = 11.sp)
+                Spacer(Modifier.height(10.dp))
+                history.forEachIndexed { index, round ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = "راند ${round.roundNumber} · ${round.team.displayName}",
+                                color = RbTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            val guess = round.player2Answer?.takeIf { it.isNotBlank() }
+                            if (guess != null) {
+                                Text("حدس: $guess", color = RbTextMuted, fontSize = 12.sp)
+                            }
+                        }
+                        Text(
+                            text = "${round.scoreAwarded}",
+                            color = RbGold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (index < history.size - 1) {
+                        Spacer(Modifier.height(8.dp))
+                        Divider(color = RbBorder, thickness = 0.5.dp)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.weight(1f))
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GhostButton(
+            PrimaryButton(
                 text = "🎵 راند بعدی",
                 onClick = onNextRound,
                 modifier = Modifier.weight(1f),
             )
-            PrimaryButton(
-                text = "تایید امتیاز",
+            GhostButton(
+                text = "پایان بازی",
                 onClick = onEndGame,
                 modifier = Modifier.weight(1f),
             )

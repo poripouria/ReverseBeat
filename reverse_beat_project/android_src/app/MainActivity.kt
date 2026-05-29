@@ -18,6 +18,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,6 +27,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.NavHost
@@ -66,8 +72,14 @@ class MainActivity : ComponentActivity() {
         if (needed.isNotEmpty()) permissionLauncher.launch(needed)
 
         setContent {
-            Surface(modifier = Modifier.fillMaxSize(), color = RbBackground) {
-                ReverseBeatRoot()
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl
+            ) {
+                ProvideTextStyle(TextStyle(textAlign = TextAlign.Start, textDirection = TextDirection.Rtl)) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = RbBackground) {
+                        ReverseBeatRoot()
+                    }
+                }
             }
         }
     }
@@ -81,6 +93,7 @@ fun ReverseBeatRoot() {
     val session by viewModel.gameSession.collectAsState()
     val players by viewModel.players.collectAsState()
     val judgeId by viewModel.judgeId.collectAsState()
+        val roundNumber = session.currentRound?.roundNumber ?: (session.currentRoundIndex + 1)
     val selectedSong by viewModel.selectedSong.collectAsState()
     val analysisState by viewModel.analysisState.collectAsState()
     val selectedClip by viewModel.selectedClip.collectAsState()
@@ -135,6 +148,7 @@ fun ReverseBeatRoot() {
                 teams = session.teams,
                 onAddPlayer = viewModel::addPlayer,
                 onRemovePlayer = viewModel::removePlayer,
+                onRenamePlayer = viewModel::renamePlayer,
                 onSetJudge = viewModel::setJudge,
                 onAutoAssign = { viewModel.autoAssignTeams() },
                 onNext = { navController.navigate(Screen.SongSelect.route) },
@@ -150,6 +164,7 @@ fun ReverseBeatRoot() {
 
             SongSelectionScreen(
                 team = session.currentTeam,
+                    roundNumber = roundNumber,
                 selectedSong = selectedSong,
                 analysisState = analysisState,
                 selectedClip = selectedClip,
@@ -166,12 +181,16 @@ fun ReverseBeatRoot() {
             val team = session.currentTeam
             PlayForPlayer1Screen(
                 team = team,
+                    roundNumber = roundNumber,
                 player1 = team.player1!!,
                 playerState = playerState,
                 onPlay = viewModel::playReversedClip,
                 onStop = viewModel::stopPlayback,
                 onManualSelection = viewModel::requestManualSelection,
-                onNext = { navController.navigate(Screen.Record.route) },
+                onNext = {
+                    viewModel.stopPlayback()
+                    navController.navigate(Screen.Record.route)
+                },
             )
         }
 
@@ -179,6 +198,7 @@ fun ReverseBeatRoot() {
             val team = session.currentTeam
             RecordingScreen(
                 team = team,
+                    roundNumber = roundNumber,
                 player = team.player1!!,
                 countdown = countdown,
                 recordingState = recordingState,
@@ -199,6 +219,7 @@ fun ReverseBeatRoot() {
 
             Player2GuessScreen(
                 team = team,
+                    roundNumber = roundNumber,
                 player2 = team.player2!!,
                 guessTimer = guessTimer,
                 playerState = playerState,
@@ -215,8 +236,9 @@ fun ReverseBeatRoot() {
             ScoringScreen(
                 session = session,
                 onAwardScore = viewModel::awardScore,
+                onPlayOriginal = viewModel::playOriginalClip,
                 onNextRound = viewModel::confirmRoundScore,
-                onEndGame = viewModel::confirmRoundScore,
+                onEndGame = viewModel::endGame,
             )
         }
 

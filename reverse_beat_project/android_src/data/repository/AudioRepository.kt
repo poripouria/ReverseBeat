@@ -114,6 +114,21 @@ class AudioRepository @Inject constructor(
         outFile.absolutePath
     }
 
+    suspend fun localClipAndReverseRaw(
+        uri: Uri,
+        startSec: Float,
+        durationSec: Float = 6f,
+    ): String = withContext(Dispatchers.IO) {
+        val inputFile = copyUriToTempFile(uri)
+        val outFile = File(cacheDir, "local_reversed_raw_${UUID.randomUUID().toString().take(8)}.wav")
+        try {
+            LocalAudioProcessor.clipAndReverseRaw(inputFile, outFile, startSec, durationSec)
+        } finally {
+            inputFile.delete()
+        }
+        outFile.absolutePath
+    }
+
     suspend fun localReverseRecording(recordingPath: String): String = withContext(Dispatchers.IO) {
         val inputFile = File(recordingPath)
         val outFile = File(cacheDir, "local_dr_${UUID.randomUUID().toString().take(8)}.wav")

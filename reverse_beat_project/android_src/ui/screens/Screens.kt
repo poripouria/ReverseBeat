@@ -186,11 +186,14 @@ fun PlayerRegistrationScreen(
     teams: List<Team>,
     onAddPlayer: (String) -> Unit,
     onRemovePlayer: (String) -> Unit,
+    onRenamePlayer: (String, String) -> Unit,
     onSetJudge: (String) -> Unit,
     onAutoAssign: () -> Unit,
     onNext: () -> Unit,
 ) {
     var newPlayerName by remember { mutableStateOf("") }
+    var editingPlayerId by remember { mutableStateOf<String?>(null) }
+    var editingName by remember { mutableStateOf("") }
     val canProceed = players.size >= 4
     val gamePlayers = players.filter { it.id != judgeId }
 
@@ -215,22 +218,106 @@ fun PlayerRegistrationScreen(
             Text("بازیکنان (${players.size})", color = RbTextMuted, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
 
-            // Player chips
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 players.forEach { player ->
-                    PlayerChip(
-                        player = player,
-                        isJudge = player.id == judgeId,
-                        onRemove = { onRemovePlayer(player.id) },
-                        onSetJudge = { onSetJudge(player.id) },
-                    )
+                    val isJudge = player.id == judgeId
+                    val isSelected = editingPlayerId == player.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isSelected) RbAccentPurple.copy(alpha = 0.12f) else RbCard
+                            )
+                            .border(
+                                1.dp,
+                                if (isSelected) RbAccentPurple.copy(alpha = 0.45f) else RbBorder,
+                                RoundedCornerShape(12.dp),
+                            )
+                            .clickable {
+                                editingPlayerId = player.id
+                                editingName = player.name
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(player.name, color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            if (isJudge) {
+                                Spacer(Modifier.height(2.dp))
+                                Text("داور", color = RbGold, fontSize = 12.sp)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!isJudge) {
+                                OutlinedButton(
+                                    onClick = { onSetJudge(player.id) },
+                                    modifier = Modifier.height(32.dp),
+                                ) {
+                                    Text("داور", fontSize = 12.sp)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { onRemovePlayer(player.id) },
+                                modifier = Modifier.height(32.dp),
+                            ) {
+                                Text("حذف", fontSize = 12.sp)
+                            }
+                        }
+                    }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
+
+            if (editingPlayerId != null) {
+                GlassCard {
+                    Text("ویرایش نام بازیکن", color = RbTextMuted, fontSize = 11.sp)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = editingName,
+                        onValueChange = { editingName = it },
+                        placeholder = { Text("نام جدید", color = RbTextMuted) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RbAccentPurple,
+                            unfocusedBorderColor = RbBorder,
+                            cursorColor = RbAccentPurple,
+                            focusedTextColor = RbTextPrimary,
+                            unfocusedTextColor = RbTextPrimary,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        singleLine = true,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GhostButton(
+                            text = "انصراف",
+                            onClick = {
+                                editingPlayerId = null
+                                editingName = ""
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PrimaryButton(
+                            text = "ذخیره",
+                            onClick = {
+                                val id = editingPlayerId
+                                if (id != null) {
+                                    onRenamePlayer(id, editingName)
+                                }
+                                editingPlayerId = null
+                                editingName = ""
+                            },
+                            enabled = editingName.isNotBlank(),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -302,6 +389,7 @@ fun PlayerRegistrationScreen(
 @Composable
 fun SongSelectionScreen(
     team: Team,
+    roundNumber: Int,
     selectedSong: SongFile?,
     analysisState: UiState<AnalysisResult>,
     selectedClip: ClipInfo?,
@@ -313,6 +401,7 @@ fun SongSelectionScreen(
     onStartRound: () -> Unit,
 ) {
     var manualStartText by remember { mutableStateOf("") }
+    var manualStartSec by remember { mutableStateOf(0f) }
 
     Column(
         modifier = Modifier
@@ -323,7 +412,7 @@ fun SongSelectionScreen(
     ) {
         Spacer(Modifier.height(24.dp))
 
-        TeamBadge(team = team)
+        TeamBadge(team = team, roundNumber = roundNumber)
         Spacer(Modifier.height(8.dp))
         ScreenHeader(title = "🎵 انتخاب آهنگ", subtitle = "داور فایل موسیقی را انتخاب می‌کند")
         Spacer(Modifier.height(20.dp))
@@ -381,10 +470,27 @@ fun SongSelectionScreen(
             is UiState.Success -> {
                 val result = state.data
                 val clipDuration = result.bestClip.durationSec.coerceAtLeast(1f)
-                val maxStart = (result.songDuration - clipDuration).coerceAtLeast(0f)
+                val windowDuration = clipDuration + 2f
+                val maxStart = (result.songDuration - windowDuration).coerceAtLeast(0f)
+                val padSec = 1f
+
+                fun fmt(sec: Float): String {
+                    val total = sec.toInt().coerceAtLeast(0)
+                    val minutes = total / 60
+                    val seconds = total % 60
+                    return "${minutes}:${seconds.toString().padStart(2, '0')}"
+                }
+
+                fun paddedLabel(clip: ClipInfo): String {
+                    val start = (clip.startSec - padSec).coerceAtLeast(0f)
+                    val maxEnd = if (result.songDuration > 0f) result.songDuration else (clip.endSec + padSec)
+                    val end = (clip.endSec + padSec).coerceAtMost(maxEnd)
+                    return "${fmt(start)} – ${fmt(end)}"
+                }
 
                 LaunchedEffect(result.jobId) {
-                    manualStartText = result.bestClip.startSec.toString()
+                    manualStartSec = result.bestClip.startSec.coerceIn(0f, maxStart)
+                    manualStartText = manualStartSec.toInt().toString()
                 }
 
                 fun buildManualClip(startSec: Float): ClipInfo {
@@ -416,6 +522,7 @@ fun SongSelectionScreen(
                         AlternativeClipRow(
                             clip = result.bestClip,
                             isSelected = selectedClip == result.bestClip,
+                            displayLabel = paddedLabel(result.bestClip),
                             onPreview = { onPreviewClip(result.bestClip) },
                             onSelect = { onSelectClip(result.bestClip) },
                         )
@@ -429,6 +536,7 @@ fun SongSelectionScreen(
                                 AlternativeClipRow(
                                     clip = alt,
                                     isSelected = alt == selectedClip,
+                                    displayLabel = paddedLabel(alt),
                                     onPreview = { onPreviewClip(alt) },
                                     onSelect = { onSelectClip(alt) },
                                 )
@@ -439,9 +547,48 @@ fun SongSelectionScreen(
                         Spacer(Modifier.height(8.dp))
                         Text("انتخاب دستی:", color = RbTextMuted, fontSize = 12.sp)
                         Spacer(Modifier.height(6.dp))
+
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(RbBorder.copy(alpha = 0.35f))
+                        ) {
+                            val total = if (result.songDuration > 0f) result.songDuration else (maxStart + windowDuration)
+                            val startFraction = if (total > 0f) (manualStartSec / total).coerceIn(0f, 1f) else 0f
+                            val windowFraction = if (total > 0f) (windowDuration / total).coerceIn(0f, 1f) else 0f
+                            val startOffset = maxWidth * startFraction
+                            val windowWidth = (maxWidth * windowFraction).coerceAtMost(maxWidth - startOffset)
+
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = startOffset)
+                                    .width(windowWidth)
+                                    .fillMaxHeight()
+                                    .background(RbAccentPurple.copy(alpha = 0.25f))
+                            )
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                        Slider(
+                            value = manualStartSec.coerceIn(0f, maxStart),
+                            onValueChange = {
+                                manualStartSec = it
+                                manualStartText = it.toInt().toString()
+                            },
+                            valueRange = 0f..maxStart,
+                        )
+
                         OutlinedTextField(
                             value = manualStartText,
-                            onValueChange = { manualStartText = it.replace(',', '.') },
+                            onValueChange = {
+                                manualStartText = it.replace(',', '.')
+                                val parsed = manualStartText.toFloatOrNull()
+                                if (parsed != null) {
+                                    manualStartSec = parsed.coerceIn(0f, maxStart)
+                                }
+                            },
                             placeholder = { Text("شروع برش بر حسب ثانیه") },
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -456,19 +603,30 @@ fun SongSelectionScreen(
                         )
 
                         Spacer(Modifier.height(8.dp))
-                        val manualStart = manualStartText.toFloatOrNull()
-                        val manualClip = manualStart?.let { buildManualClip(it) }
+                        val manualClip = buildManualClip(manualStartSec)
+                        val manualLabel = manualStartSec.let {
+                            val total = it.toInt().coerceAtLeast(0)
+                            val minutes = total / 60
+                            val seconds = total % 60
+                            "${minutes}:${seconds.toString().padStart(2, '0')}"
+                        }
+                        Text(
+                            text = "معادل: $manualLabel",
+                            color = RbTextMuted,
+                            fontSize = 12.sp,
+                        )
+                        Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GhostButton(
                                 text = "▶ پیش‌نمایش دستی",
-                                onClick = { if (manualClip != null) onPreviewClip(manualClip) },
-                                enabled = manualClip != null,
+                                onClick = { onPreviewClip(manualClip) },
+                                enabled = true,
                                 modifier = Modifier.weight(1f),
                             )
                             PrimaryButton(
                                 text = "انتخاب دستی",
-                                onClick = { if (manualClip != null) onSelectClip(manualClip) },
-                                enabled = manualClip != null,
+                                onClick = { onSelectClip(manualClip) },
+                                enabled = true,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -515,6 +673,7 @@ fun SongSelectionScreen(
 @Composable
 fun RecordingScreen(
     team: Team,
+    roundNumber: Int,
     player: Player,
     countdown: Int,
     recordingState: RecordingState,
@@ -531,7 +690,7 @@ fun RecordingScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team)
+        TeamBadge(team = team, roundNumber = roundNumber)
         Spacer(Modifier.height(8.dp))
         ScreenHeader(
             title = "🎙 ضبط صدای ${player.name}",
