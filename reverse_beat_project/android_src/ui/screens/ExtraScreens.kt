@@ -51,6 +51,7 @@ fun PlayForPlayer1Screen(
     playerState: AudioPlayerState,
     onPlay: () -> Unit,
     onStop: () -> Unit,
+    onManualSelection: () -> Unit,
     onNext: () -> Unit,
 ) {
     Column(
@@ -95,7 +96,18 @@ fun PlayForPlayer1Screen(
 
         Spacer(Modifier.weight(1f))
 
-        PrimaryButton(text = "ادامه →", onClick = onNext)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GhostButton(
+                text = "🔧 تغییر کلیپ",
+                onClick = onManualSelection,
+                modifier = Modifier.weight(1f),
+            )
+            PrimaryButton(
+                text = "ادامه →",
+                onClick = onNext,
+                modifier = Modifier.weight(1f),
+            )
+        }
 
         Spacer(Modifier.height(24.dp))
     }

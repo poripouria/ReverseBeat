@@ -41,6 +41,15 @@ class AudioRepository @Inject constructor(
         }
     }
 
+    suspend fun analyzeFallback(uri: Uri): AnalysisResult = withContext(Dispatchers.IO) {
+        val inputFile = copyUriToTempFile(uri)
+        try {
+            LocalAudioProcessor.fallbackAnalysis(inputFile)
+        } finally {
+            inputFile.delete()
+        }
+    }
+
     // ── Clip + Reverse — returns local path of reversed WAV ───────────────────
     suspend fun clipAndReverse(
         uri: Uri,

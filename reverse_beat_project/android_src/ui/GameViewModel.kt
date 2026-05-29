@@ -59,6 +59,9 @@ class GameViewModel @Inject constructor(
     private val _selectedClip = MutableStateFlow<ClipInfo?>(null)
     val selectedClip: StateFlow<ClipInfo?> = _selectedClip.asStateFlow()
 
+    private val _manualSelection = MutableStateFlow(false)
+    val manualSelection: StateFlow<Boolean> = _manualSelection.asStateFlow()
+
     // ── Audio Playback State ──────────────────────────────────────────────────
 
     val playerState: StateFlow<AudioPlayerState> = audioPlayerManager.state
@@ -82,6 +85,9 @@ class GameViewModel @Inject constructor(
 
     private var countdownJob: Job? = null
     private var guessTimerJob: Job? = null
+    private var analysisJob: Job? = null
+
+    private val autoConfidenceThreshold = 0.95f
 
     // ─────────────────────────────────────────────────────────────────────────
     // PLAYER REGISTRATION
@@ -144,18 +150,26 @@ class GameViewModel @Inject constructor(
         _selectedSong.value = song
         _selectedClip.value = null
         _analysisState.value = UiState.Idle
+        _manualSelection.value = false
         analyzeSong(song)
     }
 
     private fun analyzeSong(song: SongFile) {
-        viewModelScope.launch {
+        analysisJob?.cancel()
+        analysisJob = viewModelScope.launch {
             _analysisState.value = UiState.Loading
             try {
                 val result = analyzeSongUseCase(song.uri)
                 _analysisState.value = UiState.Success(result)
                 _selectedClip.value = result.bestClip
+                if (result.bestClip.confidence >= autoConfidenceThreshold && !_manualSelection.value) {
+                    startRound()
+                } else {
+                    _manualSelection.value = true
+                }
             } catch (e: Exception) {
                 _analysisState.value = UiState.Error(e.message ?: "Analysis failed")
+                _manualSelection.value = true
             }
         }
     }
@@ -189,10 +203,12 @@ class GameViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────────
 
     fun startRound() {
+        if (_processingState.value is UiState.Loading) return
         val song = _selectedSong.value ?: return
         val clip = _selectedClip.value ?: return
         val session = _gameSession.value
         val team = session.currentTeam
+        _manualSelection.value = false
 
         // Prepare the reversed clip
         viewModelScope.launch {
@@ -329,6 +345,11 @@ class GameViewModel @Inject constructor(
         advanceToNextTeam()
     }
 
+    fun requestManualSelection() {
+        _manualSelection.value = true
+        advancePhase(GamePhase.SongSelection)
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // NAVIGATION
     // ─────────────────────────────────────────────────────────────────────────
@@ -376,6 +397,7 @@ class GameViewModel @Inject constructor(
     }
 
     private fun resetRoundUiState() {
+        analysisJob?.cancel()
         countdownJob?.cancel()
         guessTimerJob?.cancel()
         _countdown.value = 0
@@ -386,6 +408,7 @@ class GameViewModel @Inject constructor(
         _analysisState.value = UiState.Idle
         _selectedClip.value = null
         _processingState.value = UiState.Idle
+        _manualSelection.value = false
     }
 
     override fun onCleared() {

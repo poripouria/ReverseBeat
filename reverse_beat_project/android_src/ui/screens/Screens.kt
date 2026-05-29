@@ -305,6 +305,7 @@ fun SongSelectionScreen(
     selectedSong: SongFile?,
     analysisState: UiState<AnalysisResult>,
     selectedClip: ClipInfo?,
+    manualSelectionEnabled: Boolean,
     onPickSong: () -> Unit,
     onPreviewClip: (ClipInfo) -> Unit,
     onSelectClip: (ClipInfo) -> Unit,
@@ -408,72 +409,80 @@ fun SongSelectionScreen(
                     }
                     Spacer(Modifier.height(12.dp))
 
-                    // Best clip
-                    Text("بهترین بخش وکال:", color = RbTextMuted, fontSize = 12.sp)
-                    Spacer(Modifier.height(6.dp))
-                    AlternativeClipRow(
-                        clip = result.bestClip,
-                        isSelected = selectedClip == result.bestClip,
-                        onPreview = { onPreviewClip(result.bestClip) },
-                        onSelect = { onSelectClip(result.bestClip) },
-                    )
-
-                    // Alternatives
-                    if (result.alternatives.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("گزینه‌های دیگر:", color = RbTextMuted, fontSize = 12.sp)
+                    if (manualSelectionEnabled) {
+                        // Best clip
+                        Text("بهترین بخش وکال:", color = RbTextMuted, fontSize = 12.sp)
                         Spacer(Modifier.height(6.dp))
-                        result.alternatives.forEach { alt ->
-                            AlternativeClipRow(
-                                clip = alt,
-                                isSelected = alt == selectedClip,
-                                onPreview = { onPreviewClip(alt) },
-                                onSelect = { onSelectClip(alt) },
-                            )
-                            Spacer(Modifier.height(8.dp))
+                        AlternativeClipRow(
+                            clip = result.bestClip,
+                            isSelected = selectedClip == result.bestClip,
+                            onPreview = { onPreviewClip(result.bestClip) },
+                            onSelect = { onSelectClip(result.bestClip) },
+                        )
+
+                        // Alternatives
+                        if (result.alternatives.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text("گزینه‌های دیگر:", color = RbTextMuted, fontSize = 12.sp)
+                            Spacer(Modifier.height(6.dp))
+                            result.alternatives.forEach { alt ->
+                                AlternativeClipRow(
+                                    clip = alt,
+                                    isSelected = alt == selectedClip,
+                                    onPreview = { onPreviewClip(alt) },
+                                    onSelect = { onSelectClip(alt) },
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
                         }
-                    }
 
-                    Spacer(Modifier.height(8.dp))
-                    Text("انتخاب دستی:", color = RbTextMuted, fontSize = 12.sp)
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = manualStartText,
-                        onValueChange = { manualStartText = it.replace(',', '.') },
-                        placeholder = { Text("شروع برش بر حسب ثانیه") },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = RbAccentPurple,
-                            unfocusedBorderColor = RbBorder,
-                            cursorColor = RbAccentPurple,
-                            focusedTextColor = RbTextPrimary,
-                            unfocusedTextColor = RbTextPrimary,
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        singleLine = true,
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-                    val manualStart = manualStartText.toFloatOrNull()
-                    val manualClip = manualStart?.let { buildManualClip(it) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GhostButton(
-                            text = "▶ پیش‌نمایش دستی",
-                            onClick = { if (manualClip != null) onPreviewClip(manualClip) },
-                            enabled = manualClip != null,
-                            modifier = Modifier.weight(1f),
+                        Spacer(Modifier.height(8.dp))
+                        Text("انتخاب دستی:", color = RbTextMuted, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = manualStartText,
+                            onValueChange = { manualStartText = it.replace(',', '.') },
+                            placeholder = { Text("شروع برش بر حسب ثانیه") },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = RbAccentPurple,
+                                unfocusedBorderColor = RbBorder,
+                                cursorColor = RbAccentPurple,
+                                focusedTextColor = RbTextPrimary,
+                                unfocusedTextColor = RbTextPrimary,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            singleLine = true,
                         )
-                        PrimaryButton(
-                            text = "انتخاب دستی",
-                            onClick = { if (manualClip != null) onSelectClip(manualClip) },
-                            enabled = manualClip != null,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
 
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GhostButton(text = "🔄 تلاش مجدد", onClick = onRetry, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.height(8.dp))
+                        val manualStart = manualStartText.toFloatOrNull()
+                        val manualClip = manualStart?.let { buildManualClip(it) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GhostButton(
+                                text = "▶ پیش‌نمایش دستی",
+                                onClick = { if (manualClip != null) onPreviewClip(manualClip) },
+                                enabled = manualClip != null,
+                                modifier = Modifier.weight(1f),
+                            )
+                            PrimaryButton(
+                                text = "انتخاب دستی",
+                                onClick = { if (manualClip != null) onSelectClip(manualClip) },
+                                enabled = manualClip != null,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GhostButton(text = "🔄 تلاش مجدد", onClick = onRetry, modifier = Modifier.weight(1f))
+                        }
+                    } else {
+                        Text(
+                            text = "✅ بهترین بخش انتخاب شد. در حال آماده‌سازی راند...",
+                            color = RbTextMuted,
+                            fontSize = 12.sp,
+                        )
                     }
                 }
             }
@@ -487,11 +496,13 @@ fun SongSelectionScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        PrimaryButton(
-            text = "شروع راند ←",
-            onClick = onStartRound,
-            enabled = selectedClip != null,
-        )
+        if (manualSelectionEnabled) {
+            PrimaryButton(
+                text = "شروع راند ←",
+                onClick = onStartRound,
+                enabled = selectedClip != null,
+            )
+        }
 
         Spacer(Modifier.height(24.dp))
     }

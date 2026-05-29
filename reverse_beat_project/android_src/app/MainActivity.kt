@@ -84,6 +84,7 @@ fun ReverseBeatRoot() {
     val selectedSong by viewModel.selectedSong.collectAsState()
     val analysisState by viewModel.analysisState.collectAsState()
     val selectedClip by viewModel.selectedClip.collectAsState()
+    val manualSelection by viewModel.manualSelection.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     val recordingState by viewModel.recordingState.collectAsState()
     val processingState by viewModel.processingState.collectAsState()
@@ -152,6 +153,7 @@ fun ReverseBeatRoot() {
                 selectedSong = selectedSong,
                 analysisState = analysisState,
                 selectedClip = selectedClip,
+                manualSelectionEnabled = manualSelection,
                 onPickSong = { songPickerLauncher.launch("audio/*") },
                 onPreviewClip = viewModel::previewClip,
                 onSelectClip = viewModel::selectAlternativeClip,
@@ -168,6 +170,7 @@ fun ReverseBeatRoot() {
                 playerState = playerState,
                 onPlay = viewModel::playReversedClip,
                 onStop = viewModel::stopPlayback,
+                onManualSelection = viewModel::requestManualSelection,
                 onNext = { navController.navigate(Screen.Record.route) },
             )
         }
@@ -212,7 +215,7 @@ fun ReverseBeatRoot() {
             ScoringScreen(
                 session = session,
                 onAwardScore = viewModel::awardScore,
-                onNextRound = { navController.navigate(Screen.SongSelect.route) },
+                onNextRound = viewModel::confirmRoundScore,
                 onEndGame = viewModel::confirmRoundScore,
             )
         }

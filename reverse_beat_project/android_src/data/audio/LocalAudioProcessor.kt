@@ -28,6 +28,12 @@ object LocalAudioProcessor {
         val energy: Float,
     )
 
+    private data class PcmData(
+        val pcm: ShortArray,
+        val sampleRate: Int,
+        val channels: Int,
+    )
+
     // ── Public API ────────────────────────────────────────────────────────────
 
     /**
@@ -41,10 +47,10 @@ object LocalAudioProcessor {
         startSec: Float,
         durationSec: Float = 6f,
     ) {
-        val pcm = decodeToPcm(inputFile, startSec, durationSec)
-        val reversed = reversePcm(pcm)
+        val data = decodeToPcm(inputFile, startSec, durationSec)
+        val reversed = reversePcm(data.pcm, data.channels)
         val normalized = normalizePcm(reversed)
-        writeWav(normalized, outputFile, sampleRate = 44100, channels = 1)
+        writeWav(normalized, outputFile, sampleRate = data.sampleRate, channels = data.channels)
     }
 
     /**
@@ -57,9 +63,44 @@ object LocalAudioProcessor {
         startSec: Float,
         durationSec: Float = 6f,
     ) {
-        val pcm = decodeToPcm(inputFile, startSec, durationSec)
-        val normalized = normalizePcm(pcm)
-        writeWav(normalized, outputFile, sampleRate = 44100, channels = 1)
+        val data = decodeToPcm(inputFile, startSec, durationSec)
+        val normalized = normalizePcm(data.pcm)
+        writeWav(normalized, outputFile, sampleRate = data.sampleRate, channels = data.channels)
+    }
+
+    /**
+     * Fast fallback when full analysis times out.
+     * Uses metadata only and returns heuristic windows.
+     */
+    fun fallbackAnalysis(
+        inputFile: File,
+        clipDurationSec: Float = DEFAULT_CLIP_DURATION_SEC,
+    ): AnalysisResult {
+        val (_, durationFromMeta) = readAudioMeta(inputFile)
+        val durationSec = durationFromMeta.coerceAtLeast(clipDurationSec)
+        val maxStartSec = (durationSec - clipDurationSec).coerceAtLeast(0f)
+
+        fun makeClip(startSec: Float, confidence: Float): ClipInfo {
+            val start = startSec.coerceIn(0f, maxStartSec)
+            return ClipInfo(
+                startSec = start,
+                endSec = (start + clipDurationSec).coerceAtMost(durationSec),
+                durationSec = clipDurationSec,
+                confidence = confidence,
+                vocalEnergy = 0f,
+            )
+        }
+
+        val best = makeClip(durationSec * 0.3f, 0.40f)
+        return AnalysisResult(
+            jobId = "fallback",
+            songDuration = durationSec,
+            bestClip = best,
+            alternatives = listOf(
+                makeClip(durationSec * 0.45f, 0.35f),
+                makeClip(durationSec * 0.60f, 0.30f),
+            ),
+        )
     }
 
     /**
@@ -71,9 +112,12 @@ object LocalAudioProcessor {
         inputFile: File,
         clipDurationSec: Float = DEFAULT_CLIP_DURATION_SEC,
     ): AnalysisResult {
-        val (sampleRate, durationFromMeta) = readAudioMeta(inputFile)
+        val (_, durationFromMeta) = readAudioMeta(inputFile)
         val maxDecodeDuration = durationFromMeta.coerceAtMost(MAX_ANALYSIS_DURATION_SEC)
-        val pcm = decodeToPcm(inputFile, startSec = 0f, maxDurationSec = maxDecodeDuration)
+        val data = decodeToPcm(inputFile, startSec = 0f, maxDurationSec = maxDecodeDuration)
+        val pcm = data.pcm
+        val sampleRate = data.sampleRate
+        val channels = data.channels
 
         if (pcm.isEmpty()) {
             val best = ClipInfo(
@@ -91,14 +135,15 @@ object LocalAudioProcessor {
             )
         }
 
-        val durationSec = (pcm.size.toFloat() / sampleRate).coerceAtLeast(clipDurationSec)
+        val durationSec = (pcm.size.toFloat() / (sampleRate * channels))
+            .coerceAtLeast(clipDurationSec)
         val maxStartSec = (durationSec - clipDurationSec).coerceAtLeast(0f)
 
         val searchStart = minOf(maxStartSec, maxOf(5f, durationSec * 0.08f))
         val searchEnd = maxOf(searchStart, minOf(maxStartSec, durationSec * 0.82f))
 
-        val windowSize = (clipDurationSec * sampleRate).toInt().coerceAtLeast(1)
-        val stepSize = sampleRate.coerceAtLeast(1) // 1 second stride
+        val windowSize = (clipDurationSec * sampleRate * channels).toInt().coerceAtLeast(channels)
+        val stepSize = (sampleRate * channels).coerceAtLeast(channels) // 1 second stride
 
         val frames = mutableListOf<Pair<Float, Float>>() // rms, zcr
         var i = 0
@@ -192,10 +237,10 @@ object LocalAudioProcessor {
      * Reverses an existing WAV or any decodable file. Simple single-pass.
      */
     fun reverseWav(inputFile: File, outputFile: File) {
-        val pcm = decodeToPcm(inputFile, startSec = 0f, maxDurationSec = 60f)
-        val reversed = reversePcm(pcm)
+        val data = decodeToPcm(inputFile, startSec = 0f, maxDurationSec = 60f)
+        val reversed = reversePcm(data.pcm, data.channels)
         val normalized = normalizePcm(reversed)
-        writeWav(normalized, outputFile, sampleRate = 44100, channels = 1)
+        writeWav(normalized, outputFile, sampleRate = data.sampleRate, channels = data.channels)
     }
 
     // ── Decode via MediaCodec ─────────────────────────────────────────────────
@@ -204,7 +249,7 @@ object LocalAudioProcessor {
         file: File,
         startSec: Float,
         maxDurationSec: Float,
-    ): ShortArray {
+    ): PcmData {
         val extractor = MediaExtractor()
         extractor.setDataSource(file.absolutePath)
 
@@ -224,6 +269,11 @@ object LocalAudioProcessor {
         extractor.selectTrack(trackIndex)
 
         val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+            format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        } else {
+            1
+        }
         val mime = format.getString(MediaFormat.KEY_MIME)!!
 
         // Seek to start position
@@ -295,21 +345,24 @@ object LocalAudioProcessor {
             chunk.copyInto(result, pos)
             pos += chunk.size
         }
-        return result
+        return PcmData(result, sampleRate, channels)
     }
 
     // ── PCM manipulation ──────────────────────────────────────────────────────
 
-    private fun reversePcm(pcm: ShortArray): ShortArray {
+    private fun reversePcm(pcm: ShortArray, channels: Int): ShortArray {
         val result = pcm.copyOf()
+        val frameSize = channels.coerceAtLeast(1)
         var left = 0
-        var right = result.size - 1
+        var right = result.size - frameSize
         while (left < right) {
-            val tmp = result[left]
-            result[left] = result[right]
-            result[right] = tmp
-            left++
-            right--
+            for (i in 0 until frameSize) {
+                val tmp = result[left + i]
+                result[left + i] = result[right + i]
+                result[right + i] = tmp
+            }
+            left += frameSize
+            right -= frameSize
         }
         return result
     }
