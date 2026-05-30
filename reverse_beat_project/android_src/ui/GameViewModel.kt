@@ -23,6 +23,7 @@ import javax.inject.Inject
 class GameViewModel @Inject constructor(
     private val analyzeSongUseCase: AnalyzeSongUseCase,
     private val clipAndReverseUseCase: ClipAndReverseUseCase,
+    private val clipAndReverseRawUseCase: ClipAndReverseRawUseCase,
     private val previewClipUseCase: PreviewClipUseCase,
     private val reverseRecordingUseCase: ReverseRecordingUseCase,
     private val audioPlayerManager: AudioPlayerManager,
@@ -267,6 +268,33 @@ class GameViewModel @Inject constructor(
     fun playReversedClip() {
         val path = _gameSession.value.currentRound?.reversedClipPath ?: return
         audioPlayerManager.play(path)
+    }
+
+    fun playUnfilteredReversedClip() {
+        val round = _gameSession.value.currentRound ?: return
+        val song = round.songFile ?: _selectedSong.value ?: return
+        val clip = round.selectedClip ?: _selectedClip.value ?: return
+
+        val existing = round.rawReversedClipPath
+        if (existing != null) {
+            audioPlayerManager.play(existing)
+            return
+        }
+
+        viewModelScope.launch {
+            try {
+                val (startSec, durationSec) = toPlaybackWindow(clip)
+                val rawPath = clipAndReverseRawUseCase(
+                    songUri = song.uri,
+                    startSec = startSec,
+                    durationSec = durationSec,
+                )
+                updateCurrentRound(round.copy(rawReversedClipPath = rawPath))
+                audioPlayerManager.play(rawPath)
+            } catch (_: Exception) {
+                // Optional fallback; ignore errors.
+            }
+        }
     }
 
     fun playDoubleReversed() {

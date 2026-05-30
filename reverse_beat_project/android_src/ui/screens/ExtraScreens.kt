@@ -54,6 +54,7 @@ fun PlayForPlayer1Screen(
     onPlay: () -> Unit,
     onStop: () -> Unit,
     onManualSelection: () -> Unit,
+    onPlayUnfiltered: () -> Unit,
     onNext: () -> Unit,
 ) {
     Column(
@@ -104,12 +105,20 @@ fun PlayForPlayer1Screen(
                 onClick = onManualSelection,
                 modifier = Modifier.weight(1f),
             )
-            PrimaryButton(
-                text = "ادامه →",
-                onClick = onNext,
+            GhostButton(
+                text = "بدون فیلتر",
+                onClick = onPlayUnfiltered,
                 modifier = Modifier.weight(1f),
             )
         }
+
+        Spacer(Modifier.height(12.dp))
+
+        PrimaryButton(
+            text = "ادامه →",
+            onClick = onNext,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         Spacer(Modifier.height(24.dp))
     }

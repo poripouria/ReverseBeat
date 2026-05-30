@@ -40,6 +40,18 @@ class ClipAndReverseUseCase @Inject constructor(
     }
 }
 
+class ClipAndReverseRawUseCase @Inject constructor(
+    private val repo: AudioRepository,
+) {
+    suspend operator fun invoke(
+        songUri: Uri,
+        startSec: Float,
+        durationSec: Float = 6f,
+    ): String {
+        return repo.localClipAndReverseRaw(songUri, startSec, durationSec)
+    }
+}
+
 class PreviewClipUseCase @Inject constructor(
     private val repo: AudioRepository,
 ) {

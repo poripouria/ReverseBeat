@@ -187,6 +187,7 @@ fun ReverseBeatRoot() {
                 onPlay = viewModel::playReversedClip,
                 onStop = viewModel::stopPlayback,
                 onManualSelection = viewModel::requestManualSelection,
+                onPlayUnfiltered = viewModel::playUnfilteredReversedClip,
                 onNext = {
                     viewModel.stopPlayback()
                     navController.navigate(Screen.Record.route)
