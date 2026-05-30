@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+  <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#1A0F2E"/>
+    <stop offset="100%" stop-color="#0D1A2E"/>
+  </linearGradient>
+  <linearGradient id="pc" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#A855F7"/>
+    <stop offset="100%" stop-color="#06B6D4"/>
+  </linearGradient>
+  <linearGradient id="pch" x1="0%" y1="0%" x2="100%" y2="0%">
+    <stop offset="0%" stop-color="#A855F7"/>
+    <stop offset="100%" stop-color="#06B6D4"/>
+  </linearGradient>
+</defs>
+
+<!-- Background rounded square -->
+<rect width="512" height="512" rx="115" fill="url(#bg)"/>
+
+<!-- Subtle inner card -->
+<rect x="36" y="36" width="440" height="440" rx="90" fill="#110E24" opacity="0.55"/>
+
+<!-- Purple glow top-left -->
+<ellipse cx="130" cy="140" rx="150" ry="120" fill="#A855F7" opacity="0.12"/>
+<!-- Cyan glow bottom-right -->
+<ellipse cx="390" cy="380" rx="150" ry="120" fill="#06B6D4" opacity="0.10"/>
+
+<!-- === LEFT WAVEFORM (original audio) === -->
+<!-- Each bar: symmetric around center line y=256 -->
+<rect x="62"  y="231" width="14" height="50"  rx="7" fill="url(#pc)" opacity="0.25"/>
+<rect x="82"  y="218" width="14" height="76"  rx="7" fill="url(#pc)" opacity="0.40"/>
+<rect x="102" y="204" width="14" height="104" rx="7" fill="url(#pc)" opacity="0.58"/>
+<rect x="122" y="190" width="14" height="132" rx="7" fill="url(#pc)" opacity="0.72"/>
+<rect x="142" y="203" width="14" height="106" rx="7" fill="url(#pc)" opacity="0.85"/>
+<rect x="162" y="219" width="14" height="74"  rx="7" fill="url(#pc)" opacity="0.65"/>
+<rect x="182" y="232" width="14" height="48"  rx="7" fill="url(#pc)" opacity="0.40"/>
+
+<!-- === CENTER REVERSE ARROW === -->
+<!-- Outer decorative ring -->
+<circle cx="256" cy="256" r="60" fill="none" stroke="url(#pch)" stroke-width="1.5" opacity="0.25"/>
+<!-- Main arc (going counterclockwise, indicating reverse) -->
+<path d="M 216 222 A 52 52 0 1 0 300 222" fill="none" stroke="url(#pch)" stroke-width="6" stroke-linecap="round"/>
+<!-- Arrowhead -->
+<polygon points="203,210 222,218 210,234" fill="#A855F7"/>
+<!-- Center pulse dot -->
+<circle cx="256" cy="256" r="10" fill="url(#pc)" opacity="0.9"/>
+<circle cx="256" cy="256" r="18" fill="url(#pc)" opacity="0.18"/>
+
+<!-- === RIGHT WAVEFORM (reversed = mirror of left) === -->
+<rect x="316" y="219" width="14" height="74"  rx="7" fill="url(#pc)" opacity="0.65"/>
+<rect x="336" y="203" width="14" height="106" rx="7" fill="url(#pc)" opacity="0.85"/>
+<rect x="356" y="190" width="14" height="132" rx="7" fill="url(#pc)" opacity="0.72"/>
+<rect x="376" y="204" width="14" height="104" rx="7" fill="url(#pc)" opacity="0.58"/>
+<rect x="396" y="218" width="14" height="76"  rx="7" fill="url(#pc)" opacity="0.40"/>
+<rect x="416" y="231" width="14" height="50"  rx="7" fill="url(#pc)" opacity="0.25"/>
+
+<!-- === Center horizontal divider (very subtle) === -->
+<line x1="62" y1="256" x2="450" y2="256" stroke="#A855F7" stroke-width="0.8" opacity="0.12" stroke-dasharray="6 6"/>
+
+<!-- === Logotype === -->
+<text x="256" y="384"
+  text-anchor="middle"
+  font-family="system-ui,-apple-system,Helvetica Neue,sans-serif"
+  font-size="38" font-weight="700" letter-spacing="5"
+  fill="url(#pch)">REVERSE</text>
+<text x="256" y="418"
+  text-anchor="middle"
+  font-family="system-ui,-apple-system,Helvetica Neue,sans-serif"
+  font-size="21" font-weight="300" letter-spacing="14"
+  fill="#8B8BA7">BEAT</text>
+
+<!-- Outer border glow -->
+<rect width="512" height="512" rx="115" fill="none" stroke="url(#pch)" stroke-width="2" opacity="0.20"/>
+</svg>

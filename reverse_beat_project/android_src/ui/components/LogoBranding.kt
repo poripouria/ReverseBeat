@@ -5,14 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +42,7 @@ fun LogoBranding(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Center,
     ) {
         LogoIcon(modifier = Modifier.size(280.dp, 120.dp))
         
@@ -95,7 +92,7 @@ private fun LogoIcon(modifier: Modifier = Modifier) {
             val barHeights = listOf(30f, 50f, 80f, 100f, 80f, 50f, 30f)
             
             barHeights.forEachIndexed { index, height ->
-                val x = leftWaveCenter - (barHeights.size / 2 - index) * (barWidth + spacing)
+                val x = leftWaveCenter - ((barHeights.size / 2 - index) * (barWidth + spacing))
                 drawRoundRect(
                     brush = gradient,
                     topLeft = Offset(x - barWidth / 2, centerY - height / 2),
