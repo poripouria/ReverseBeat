@@ -10,13 +10,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
@@ -60,6 +63,7 @@ class MainActivity : ComponentActivity() {
     ) { /* screens handle state */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         val needed = arrayOf(
@@ -77,7 +81,9 @@ class MainActivity : ComponentActivity() {
             ) {
                 ProvideTextStyle(TextStyle(textAlign = TextAlign.Start, textDirection = TextDirection.Rtl)) {
                     Surface(modifier = Modifier.fillMaxSize(), color = RbBackground) {
-                        ReverseBeatRoot()
+                        Box(modifier = Modifier.systemBarsPadding()) {
+                            ReverseBeatRoot()
+                        }
                     }
                 }
             }

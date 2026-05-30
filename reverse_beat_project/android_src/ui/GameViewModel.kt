@@ -406,7 +406,7 @@ class GameViewModel @Inject constructor(
         val round = session.currentRound ?: return
         if (round.team.id != teamId) return
 
-        val newScore = maxOf(0, round.scoreAwarded + delta)
+        val newScore = (round.scoreAwarded + delta).coerceIn(0, 3)
         updateCurrentRound(round.copy(scoreAwarded = newScore))
     }
 

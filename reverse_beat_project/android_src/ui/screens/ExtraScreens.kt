@@ -279,11 +279,13 @@ fun ScoringScreen(
                 GhostButton(
                     text = "−1",
                     onClick = { onAwardScore(team.id, -1) },
+                    enabled = score > 0,
                     modifier = Modifier.weight(1f),
                 )
                 GhostButton(
                     text = "+1",
                     onClick = { onAwardScore(team.id, 1) },
+                    enabled = score < 3,
                     modifier = Modifier.weight(1f),
                 )
             }
