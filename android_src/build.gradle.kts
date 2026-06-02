@@ -66,6 +66,26 @@ android {
     }
 }
 
+// کپی خودکار اپک به روت پروژه بعد از اتمام بیلد
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    doLast {
+        val buildType = "debug"
+        val versionName = "1.1.0"
+        val apkDir = file("build/outputs/apk/$buildType")
+        
+        // پیدا کردن هر فایل اپکی که در این پوشه ساخته شده (چه تغییر نام یافته چه پیش‌فرض)
+        val apkFile = apkDir.listFiles()?.find { it.name.endsWith(".apk") }
+        
+        if (apkFile != null && apkFile.exists()) {
+            val destination = layout.projectDirectory.dir("../").file("ReverseBeat$versionName.apk")
+            apkFile.copyTo(destination.asFile, overwrite = true)
+            println("APK found: ${apkFile.name} and copied to root as: ${destination.asFile.name}")
+        } else {
+            println("Warning: No APK file found in ${apkDir.absolutePath}")
+        }
+    }
+}
+
 dependencies {
     // ── Jetpack Compose ───────────────────────────────────────────────────────
     implementation(platform(libs.compose.bom))
