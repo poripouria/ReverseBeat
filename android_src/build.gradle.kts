@@ -55,6 +55,15 @@ android {
         compose = true
         buildConfig = true
     }
+
+    applicationVariants.all {
+        val variant = this
+        variant.outputs.all {
+            val output = this as com.android.build.gradle.internal.api.ApkVariantOutputImpl
+            val fileName = "ReverseBeat${variant.versionName}-${variant.name}.apk"
+            output.outputFileName = fileName
+        }
+    }
 }
 
 dependencies {
