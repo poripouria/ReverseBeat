@@ -1,191 +1,122 @@
-# 🎵 Reverse Beat — Party Game
+# Reverse Beat
 
-> آهنگ رو برعکس بشنو · تقلید کن · حدس بزن!
+Reverse Beat is a party game where players hear a reversed music clip, imitate it, and the second player guesses the original song.
 
----
+## Release Status
 
-## معماری
+- Current release: 1.1.0
+- Android app versionName: 1.1.0
+- Android app versionCode: 11
+- Backend API version: 1.1.0
 
-```
-reverse_beat/
-├── backend/                     # Python FastAPI (Audio AI Engine)
-│   ├── main.py                  # FastAPI app + routes
-│   ├── app/
-│   │   ├── audio_engine.py      # VAD + clip selection + reversal
-│   │   └── models.py            # Pydantic DTOs
-│   └── requirements.txt
-│
-└── android_src/                 # Android App (Kotlin + Compose)
-    ├── MainActivity.kt          # Entry + NavGraph
-    ├── build.gradle.kts
-    ├── AndroidManifest.xml
-    ├── domain/
-    │   ├── model/GameModels.kt  # Player, Team, GameSession, ClipInfo …
-    │   └── usecase/UseCases.kt  # AnalyzeSong, ClipAndReverse, ReverseRecording
-    ├── data/
-    │   ├── remote/AudioApiService.kt   # Retrofit API interface
-    │   ├── repository/AudioRepository.kt
-    │   └── audio/
-    │       ├── AudioManagers.kt        # ExoPlayer + AudioRecord wrappers
-    │       └── LocalAudioProcessor.kt # On-device WAV reverse (offline fallback)
-    ├── ui/
-    │   ├── GameViewModel.kt     # Central state (StateFlow + MVVM)
-    │   ├── screens/Screens.kt   # All Compose screens
-    │   └── theme/RbTheme.kt     # Colors, components, design tokens
-    └── di/AppModule.kt          # Hilt DI wiring
+## Project Structure
+
+```text
+reverse_beat_project/
+├─ android_src/          Android app (Kotlin + Compose)
+├─ backend/              FastAPI audio processing service
+├─ gradle/               Gradle wrapper and version catalog
+└─ README.md
 ```
 
----
+## Main Features
 
-## راه‌اندازی Python Backend
+- Team-based party flow for 4+ players
+- Smart clip analysis in backend
+- Reverse clip generation for gameplay
+- Record and reverse player voice for guessing phase
+- Offline fallback audio processing in Android app
 
-### پیش‌نیازها
+## Local Setup
+
+### 1) Backend
+
+Requirements:
+
 - Python 3.10+
-- ffmpeg (برای decode فایل‌های MP3/AAC)
+- FFmpeg
 
-```bash
-# Ubuntu/Debian
-sudo apt install ffmpeg
-
-# macOS
-brew install ffmpeg
-```
-
-### نصب و اجرا
+Run:
 
 ```bash
 cd backend
 pip install -r requirements.txt
 python main.py
-# سرور روی http://127.0.0.1:8765 بالا می‌آید
 ```
 
-### تست API
+Health check:
 
 ```bash
-# Health check
-curl http://localhost:8765/health
-
-# آنالیز یک آهنگ
-curl -X POST http://localhost:8765/analyze \
-  -F "file=@/path/to/song.mp3"
-
-# خروجی مثال:
-# {
-#   "job_id": "a1b2c3d4",
-#   "song_duration": 234.5,
-#   "best_clip": {
-#     "start_sec": 45.2,
-#     "end_sec": 51.2,
-#     "confidence": 0.87,
-#     "vocal_energy": 0.0421
-#   }
-# }
+curl http://127.0.0.1:8765/health
 ```
 
----
+### 2) Android app
 
-## راه‌اندازی Android
+Build debug APK:
 
-### اتصال به Backend
-
-```kotlin
-// di/AppModule.kt — تغییر آدرس سرور
-.baseUrl("http://127.0.0.1:8765/")  // همان دستگاه (adb reverse)
-// یا:
-.baseUrl("http://192.168.1.X:8765/") // LAN (همان شبکه WiFi)
+```bash
+./gradlew :android_src:assembleDebug
 ```
 
-### اتصال local با adb reverse
+Install debug APK on connected phone:
 
-اگر بکند روی کامپیوتر اجرا می‌شود و گوشی با USB وصل است:
+```bash
+./gradlew :android_src:installDebug
+```
+
+If backend runs on your PC and phone is connected by USB:
 
 ```bash
 adb reverse tcp:8765 tcp:8765
 ```
 
-### Build
+## Secure Install For Other Users
+
+To let others install without security risk:
+
+1. Publish only Release builds, not Debug builds.
+2. Sign APK with your own release keystore.
+3. Upload only the signed APK to GitHub Releases.
+4. Publish SHA-256 checksum beside APK.
+5. Ask users to install only from your GitHub Releases page.
+
+Generate SHA-256 on Windows:
+
+```powershell
+CertUtil -hashfile .\app-release.apk SHA256
+```
+
+Users should verify the checksum before install.
+
+## First GitHub Release (v1.1.0)
+
+Recommended steps:
+
+1. Create GitHub repository.
+2. Push source code with `.gitignore` active.
+3. Create tag `v1.1.0`.
+4. Build signed release APK.
+5. Open GitHub Releases and create release from `v1.1.0` tag.
+6. Attach:
+   - `app-release.apk`
+   - SHA-256 checksum text
+7. Add release notes with gameplay and install instructions.
+
+Example git commands:
 
 ```bash
-# Debug APK
-./gradlew assembleDebug
-
-# Install روی دستگاه
-./gradlew installDebug
+git init
+git add .
+git commit -m "chore: prepare v1.1.0 release"
+git branch -M main
+git remote add origin https://github.com/<your-username>/<your-repo>.git
+git push -u origin main
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
----
+## Notes
 
-## آفلاین بدون Backend
-
-اگر سرور Python در دسترس نباشد، اپلیکیشن به صورت خودکار به **LocalAudioProcessor** سوئیچ می‌کند که:
-- کلیپ را با MediaCodec decode می‌کند
-- PCM را در حافظه Reverse می‌کند
-- WAV خروجی می‌دهد
-
-محدودیت: بدون VAD هوشمند، داور باید خودش زمان شروع را انتخاب کند.
-
----
-
-## روند بازی
-
-```
-۱. ثبت بازیکنان (حداقل ۴، تعداد زوج)
-   → انتخاب داور
-   → تقسیم به تیم‌های ۲ نفره
-
-۲. داور آهنگ انتخاب می‌کند
-   → Backend: VAD → بهترین ۶ثانیه → Reverse → فایل WAV
-
-۳. بازیکن ۱ صدا را می‌شنود
-   → تقلید می‌کند
-   → صدا ضبط می‌شود
-
-۴. صدای ضبط‌شده دوباره Reverse می‌شود
-
-۵. بازیکن ۲ نتیجه را می‌شنود
-   → نام آهنگ + خواننده را حدس می‌زند
-
-۶. داور امتیاز می‌دهد
-   → نوبت تیم بعدی
-
-۷. پایان: Leaderboard + جشن 🎉
-```
-
----
-
-## تنظیمات پیشرفته VAD
-
-در `backend/app/audio_engine.py`:
-
-```python
-CLIP_DURATION = 6.0        # طول کلیپ (ثانیه)
-MIN_SKIP_INTRO = 15.0      # رد کردن ابتدای آهنگ
-VOCAL_ENERGY_RATIO = 0.35  # حداقل نسبت انرژی وکال
-```
-
----
-
-## Permissions Android
-
-| Permission | دلیل |
-|------------|------|
-| RECORD_AUDIO | ضبط صدای بازیکن |
-| READ_MEDIA_AUDIO | انتخاب فایل موسیقی |
-| INTERNET | ارتباط با Python backend |
-| WAKE_LOCK | جلوگیری از خاموش شدن صفحه |
-
----
-
-## فناوری‌ها
-
-| لایه | فناوری |
-|------|--------|
-| Android UI | Jetpack Compose + Material3 |
-| State | ViewModel + StateFlow |
-| DI | Hilt |
-| Network | Retrofit + OkHttp |
-| Playback | ExoPlayer (Media3) |
-| Recording | AudioRecord |
-| Audio AI | librosa + numpy + FastAPI |
-| Format | MP3 · WAV · AAC · M4A |
+- Never commit `.venv`, `build`, `.gradle`, local IDE settings, or signing files.
+- Never commit private keystores (`.jks`, `.keystore`) into repository.
+- Keep backend CORS policy strict before production deployment.

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.reversebeat.BuildConfig
 import com.reversebeat.domain.model.*
 import com.reversebeat.ui.components.*
 import com.reversebeat.ui.theme.*
@@ -110,7 +111,7 @@ fun HomeScreen(
 
         // Version tag
         Text(
-            text = "v1.0 · حداقل ۴ بازیکن",
+            text = "v${BuildConfig.VERSION_NAME} · حداقل ۴ بازیکن",
             fontSize = 12.sp,
             color = RbTextMuted.copy(alpha = 0.5f),
             modifier = Modifier

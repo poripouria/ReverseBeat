@@ -21,10 +21,12 @@ from app.models import (
     HealthResponse,
 )
 
+APP_VERSION = "1.1.0"
+
 app = FastAPI(
     title="Reverse Beat Audio API",
     description="Smart audio processing for the Reverse Beat party game",
-    version="1.0.0",
+    version=APP_VERSION,
 )
 
 app.add_middleware(
@@ -44,7 +46,7 @@ TEMP_DIR.mkdir(exist_ok=True)
 @app.get("/health", response_model=HealthResponse)
 async def health_check():
     """Check if the backend is running and ready"""
-    return HealthResponse(status="ok", version="1.0.0", engine_ready=True)
+    return HealthResponse(status="ok", version=APP_VERSION, engine_ready=True)
 
 
 @app.post("/analyze", response_model=AnalysisResult)
