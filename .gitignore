@@ -1,50 +1,58 @@
-# IDE
-.idea/
-*.iml
+# OS and editor
+.DS_Store
+Thumbs.db
 .vscode/
-*.swp
-*.patch
-*.diff
 
-# Android / Gradle
+# IntelliJ/Android Studio
+.idea/
+!.idea/.gitignore
+*.iml
+
+# Gradle and Android build outputs
 .gradle/
-build/
-*/build/
-local.properties
 .kotlin/
+**/build/
+local.properties
+gradle/local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Android release artifacts and signing secrets
 *.apk
-*.aar
-*.jks
+*.aab
+*.ap_
 *.keystore
+*.jks
+*.pem
+*.p12
 
-# Python
+# Python virtual environments and caches
 .venv/
-venv/
-ENV/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-env/
-pip-log.txt
-pip-delete-this-directory.txt
-.tox/
-.coverage
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-.hypothesis/
-.pytest_cache/
+backend/.venv/
+backend/__pycache__/
+backend/**/*.pyc
+backend/**/*.pyo
+backend/.pytest_cache/
+backend/.mypy_cache/
+backend/.ruff_cache/
+backend/.coverage
+backend/htmlcov/
 
-# OS
-.DS_Store
-Thumbs.db
+# Environment files and logs
+*.env
+*.env.*
+!.env.example
+*.log
 
-# Project specific
-reverse_beat_project/backend/app/__pycache__/
-reverse_beat_project/android_src/build/
+# Temporary folders
+tmp/
+temp/
+backend/tmp/
+
+# Accidental folder created by shell brace expansion
+{backend,android_src}/
+
+# Leftover local workspace folder
+reverse_beat_project/
+ClaudeAI/
