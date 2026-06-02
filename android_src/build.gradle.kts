@@ -66,22 +66,32 @@ android {
     }
 }
 
-// کپی خودکار اپک به روت پروژه بعد از اتمام بیلد
+// کپی هوشمند آخرین APK ساخته شده به روت پروژه
 tasks.matching { it.name == "assembleDebug" }.configureEach {
     doLast {
         val buildType = "debug"
         val versionName = "1.1.0"
-        val apkDir = file("build/outputs/apk/$buildType")
         
-        // پیدا کردن هر فایل اپکی که در این پوشه ساخته شده (چه تغییر نام یافته چه پیش‌فرض)
-        val apkFile = apkDir.listFiles()?.find { it.name.endsWith(".apk") }
+        // مسیرهای احتمالی که اندروید استودیو APK را در آن‌ها می‌سازد
+        val searchPaths = listOf(
+            "build/outputs/apk/$buildType",
+            "build/intermediates/apk/$buildType"
+        )
         
-        if (apkFile != null && apkFile.exists()) {
+        // پیدا کردن جدیدترین فایل APK در تمام مسیرها
+        val latestApk = searchPaths
+            .map { file(it) }
+            .filter { it.exists() }
+            .flatMap { it.walkTopDown().filter { f -> f.name.endsWith(".apk") }.toList() }
+            .maxByOrNull { it.lastModified() }
+        
+        if (latestApk != null && latestApk.exists()) {
             val destination = layout.projectDirectory.dir("../").file("ReverseBeat$versionName.apk")
-            apkFile.copyTo(destination.asFile, overwrite = true)
-            println("APK found: ${apkFile.name} and copied to root as: ${destination.asFile.name}")
+            latestApk.copyTo(destination.asFile, overwrite = true)
+            println("Latest APK found: ${latestApk.absolutePath}")
+            println("Successfully copied to root as: ${destination.asFile.name}")
         } else {
-            println("Warning: No APK file found in ${apkDir.absolutePath}")
+            println("Warning: No APK file found to copy.")
         }
     }
 }
