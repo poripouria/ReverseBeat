@@ -1,4 +1,4 @@
-# Reverse Beat
+# Reverse Beat (Implemented by GitHub Copilot AI)
 
 Reverse Beat is a fast-paced music party game for Android. Listen to a reversed music clip, imitate it, and guess the original track by listening to the reversed version of your imitation. Compete with friends and see who can identify the most songs correctly!
 
