@@ -31,6 +31,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            isMinifyEnabled = false
+            // غیرفعال کردن تست اتمی برای جلوگیری از تولید Split APK که روی گوشی نصب نمی‌شود
+            vcsInfo.include = false
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -66,32 +71,25 @@ android {
     }
 }
 
-// کپی هوشمند آخرین APK ساخته شده به روت پروژه
+// کپی هوشمند آخرین APK کامل ساخته شده به روت پروژه
 tasks.matching { it.name == "assembleDebug" }.configureEach {
     doLast {
         val buildType = "debug"
         val versionName = "1.1.0"
         
-        // مسیرهای احتمالی که اندروید استودیو APK را در آن‌ها می‌سازد
-        val searchPaths = listOf(
-            "build/outputs/apk/$buildType",
-            "build/intermediates/apk/$buildType"
-        )
+        // فقط در پوشه نهایی outputs دنبال فایل بگردیم تا مطمئن شویم نسخه کامل است
+        val apkDir = file("build/outputs/apk/$buildType")
         
-        // پیدا کردن جدیدترین فایل APK در تمام مسیرها
-        val latestApk = searchPaths
-            .map { file(it) }
-            .filter { it.exists() }
-            .flatMap { it.walkTopDown().filter { f -> f.name.endsWith(".apk") }.toList() }
-            .maxByOrNull { it.lastModified() }
+        // پیدا کردن فایل APK اصلی (که حجم بیشتری دارد و نسخه کامل است)
+        val apkFile = apkDir.listFiles()?.find { it.name.endsWith(".apk") }
         
-        if (latestApk != null && latestApk.exists()) {
+        if (apkFile != null && apkFile.exists()) {
             val destination = layout.projectDirectory.dir("../").file("ReverseBeat$versionName.apk")
-            latestApk.copyTo(destination.asFile, overwrite = true)
-            println("Latest APK found: ${latestApk.absolutePath}")
-            println("Successfully copied to root as: ${destination.asFile.name}")
+            apkFile.copyTo(destination.asFile, overwrite = true)
+            println("Final APK found and copied: ${apkFile.absolutePath}")
         } else {
-            println("Warning: No APK file found to copy.")
+            // اگر در outputs نبود، احتمالاً بیلد ناقص بوده یا فقط برای شبیه‌ساز بوده
+            println("Warning: Final APK not found in outputs. Please run 'Rebuild Project'.")
         }
     }
 }
@@ -137,6 +135,7 @@ dependencies {
     // ── Testing ───────────────────────────────────────────────────────────────
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
 }
 
