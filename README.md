@@ -1,4 +1,4 @@
-# Reverse Beat
+# Reverse Beat (Implemented by GitHub Copilot AI)
 
 Reverse Beat is a fast-paced music party game for Android. Listen to a reversed music clip, imitate it, and guess the original track by listening to the reversed version of your imitation. Compete with friends and see who can identify the most songs correctly!
 
@@ -17,7 +17,7 @@ Download the APK from the GitHub Releases page and install it on your Android de
 
 ## Install
 
-1. Download `ReverseBeat-v1.1.0.apk` to your phone.
+1. Download `ReverseBeat1.1.0.apk` to your phone.
 2. Open the file.
 3. If prompted, allow installation from unknown sources.
 4. Finish the installation and launch the game.
