@@ -2,6 +2,10 @@
 
 Reverse Beat is a fast-paced music party game for Android. Listen to a reversed music clip, imitate it, and guess the original track by listening to the reversed version of your imitation. Compete with friends and see who can identify the most songs correctly!
 
+## Inspiration
+
+This game was inspired by ["Barax va Sarotah" (برعکس و سر و ته)](https://youtu.be/FyJVmXF6Sg4?si=bx7TQSkI9u1xRtOp), a game show that aired on Manoto TV.
+
 ## Release
 
 - Version: 1.1.0
