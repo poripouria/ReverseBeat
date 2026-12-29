@@ -8,6 +8,7 @@ package com.reversebeat.data.audio
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.AudioFormat
 import com.reversebeat.domain.model.AnalysisResult
 import com.reversebeat.domain.model.ClipInfo
 import java.io.File
@@ -16,6 +17,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.sqrt
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 object LocalAudioProcessor {
 
@@ -93,29 +96,36 @@ object LocalAudioProcessor {
         clipDurationSec: Float = DEFAULT_CLIP_DURATION_SEC,
     ): AnalysisResult {
         val (_, durationFromMeta) = readAudioMeta(inputFile)
-        val durationSec = durationFromMeta.coerceAtLeast(clipDurationSec)
+        require(clipDurationSec.isFinite() && clipDurationSec == DEFAULT_CLIP_DURATION_SEC) {
+            "Game clips must be exactly six seconds"
+        }
+        require(durationFromMeta >= clipDurationSec) {
+            "Audio is shorter than the required six-second clip"
+        }
+        val durationSec = durationFromMeta
         val maxStartSec = (durationSec - clipDurationSec).coerceAtLeast(0f)
 
-        fun makeClip(startSec: Float, confidence: Float): ClipInfo {
+        fun makeClip(startSec: Float): ClipInfo {
             val start = startSec.coerceIn(0f, maxStartSec)
             return ClipInfo(
                 startSec = start,
-                endSec = (start + clipDurationSec).coerceAtMost(durationSec),
+                endSec = start + clipDurationSec,
                 durationSec = clipDurationSec,
-                confidence = confidence,
+                confidence = 0f,
                 vocalEnergy = 0f,
             )
         }
 
-        val best = makeClip(durationSec * 0.3f, 0.40f)
+        val best = makeClip(0f)
         return AnalysisResult(
             jobId = "fallback",
             songDuration = durationSec,
             bestClip = best,
             alternatives = listOf(
-                makeClip(durationSec * 0.45f, 0.35f),
-                makeClip(durationSec * 0.60f, 0.30f),
+                makeClip(maxStartSec * 0.5f),
+                makeClip(maxStartSec),
             ),
+            analysisSuccessful = false,
         )
     }
 
@@ -128,74 +138,78 @@ object LocalAudioProcessor {
         inputFile: File,
         clipDurationSec: Float = DEFAULT_CLIP_DURATION_SEC,
     ): AnalysisResult {
+        require(clipDurationSec.isFinite() && clipDurationSec == DEFAULT_CLIP_DURATION_SEC) {
+            "Game clips must be exactly six seconds"
+        }
         val (_, durationFromMeta) = readAudioMeta(inputFile)
+        require(durationFromMeta >= clipDurationSec) {
+            "Audio is shorter than the required six-second clip"
+        }
         val maxDecodeDuration = durationFromMeta.coerceAtMost(MAX_ANALYSIS_DURATION_SEC)
-        val data = decodeToPcm(inputFile, startSec = 0f, maxDurationSec = maxDecodeDuration)
+        val data = decodeToPcm(
+            inputFile,
+            startSec = 0f,
+            maxDurationSec = maxDecodeDuration,
+            requireExact = false,
+        )
         val pcm = data.pcm
         val sampleRate = data.sampleRate
         val channels = data.channels
 
-        if (pcm.isEmpty()) {
-            val best = ClipInfo(
-                startSec = 0f,
-                endSec = clipDurationSec,
-                durationSec = clipDurationSec,
-                confidence = 0.01f,
-                vocalEnergy = 0f,
+        require(pcm.isNotEmpty() && pcm.size % channels == 0) {
+            "Decoded audio is empty or not frame-aligned"
+        }
+        val mono = ShortArray(pcm.size / channels) { frame ->
+            var sum = 0
+            for (channel in 0 until channels) sum += pcm[frame * channels + channel].toInt()
+            (sum / channels).toShort()
+        }
+        val decodedFrames = mono.size
+        val durationSec = durationFromMeta
+        val clipFrames = (clipDurationSec * sampleRate).toInt()
+        val maxStartFrame = decodedFrames - clipFrames
+        require(maxStartFrame >= 0) {
+            "Decoded audio is shorter than the required six-second clip"
+        }
+
+        val searchStartFrame = maxOf(
+            minOf(maxStartFrame, sampleRate * 5),
+            minOf(maxStartFrame, (durationSec * 0.08f * sampleRate).toInt()),
+        )
+        val searchEndFrame = minOf(maxStartFrame, (durationSec * 0.82f * sampleRate).toInt())
+        val strideFrames = sampleRate
+        val windowStats = mutableListOf<Triple<Int, Float, Float>>()
+        var startFrame = 0
+        while (startFrame <= maxStartFrame) {
+            windowStats += Triple(
+                startFrame,
+                rmsNorm(mono, startFrame, startFrame + clipFrames),
+                zcrNorm(mono, startFrame, startFrame + clipFrames),
             )
-            return AnalysisResult(
-                jobId = "local",
-                songDuration = 0f,
-                bestClip = best,
-                alternatives = emptyList(),
+            if (maxStartFrame - startFrame < strideFrames) break
+            startFrame += strideFrames
+        }
+        if (windowStats.lastOrNull()?.first != maxStartFrame) {
+            windowStats += Triple(
+                maxStartFrame,
+                rmsNorm(mono, maxStartFrame, maxStartFrame + clipFrames),
+                zcrNorm(mono, maxStartFrame, maxStartFrame + clipFrames),
             )
         }
 
-        val durationSec = (pcm.size.toFloat() / (sampleRate * channels))
-            .coerceAtLeast(clipDurationSec)
-        val maxStartSec = (durationSec - clipDurationSec).coerceAtLeast(0f)
-
-        val searchStart = minOf(maxStartSec, maxOf(5f, durationSec * 0.08f))
-        val searchEnd = maxOf(searchStart, minOf(maxStartSec, durationSec * 0.82f))
-
-        val windowSize = (clipDurationSec * sampleRate * channels).toInt().coerceAtLeast(channels)
-        val stepSize = (sampleRate * channels * 2).coerceAtLeast(channels) // 2 second stride
-
-        val frames = mutableListOf<Pair<Float, Float>>() // rms, zcr
-        var i = 0
-        while (i + windowSize <= pcm.size) {
-            val rms = rmsNorm(pcm, i, i + windowSize)
-            val zcr = zcrNorm(pcm, i, i + windowSize)
-            frames.add(rms to zcr)
-            i += stepSize
-        }
-
-        if (frames.isEmpty()) {
-            val best = ClipInfo(
-                startSec = 0f,
-                endSec = clipDurationSec,
-                durationSec = clipDurationSec,
-                confidence = 0.1f,
-                vocalEnergy = 0f,
-            )
-            return AnalysisResult(
-                jobId = "local",
-                songDuration = durationSec,
-                bestClip = best,
-                alternatives = emptyList(),
-            )
-        }
-
-        val energyThreshold = percentile(frames.map { it.first }, 35f)
+        val energyThreshold = percentile(windowStats.map { it.second }, 35f)
 
         val candidates = mutableListOf<VocalCandidate>()
-        var startSec = 0f
-        for ((rms, zcr) in frames) {
-            if (startSec in searchStart..searchEnd) {
-                if (rms >= energyThreshold * 0.75f) {
+        for ((candidateStartFrame, rms, zcr) in windowStats) {
+            if (
+                candidateStartFrame in searchStartFrame..searchEndFrame &&
+                energyThreshold > 0f &&
+                rms >= energyThreshold * 0.75f
+            ) {
                     val zcrScore = (1f - (abs(zcr - 0.08f) / 0.08f)).coerceIn(0f, 1f)
                     val energyScore = (rms / (energyThreshold * 1.8f + 1e-6f)).coerceIn(0f, 1f)
-                    val positionRatio = if (durationSec <= 0f) 0.5f else startSec / durationSec
+                    val startSec = candidateStartFrame.toFloat() / sampleRate
+                    val positionRatio = startSec / durationSec
                     val positionScore = when {
                         positionRatio < 0.12f -> 0.55f
                         positionRatio <= 0.75f -> 1f
@@ -203,39 +217,28 @@ object LocalAudioProcessor {
                     }
                     val score = 0.55f * energyScore + 0.30f * zcrScore + 0.15f * positionScore
                     candidates += VocalCandidate(startSec = startSec, score = score, energy = rms)
-                }
             }
-            startSec += 1f
         }
 
         val ranked = if (candidates.isEmpty()) {
             listOf(
                 VocalCandidate(
-                    startSec = maxStartSec / 2f,
-                    score = 0.25f,
-                    energy = frames.maxOf { it.first },
+                    startSec = 0f,
+                    score = 0f,
+                    energy = windowStats.maxOfOrNull { it.second } ?: 0f,
                 )
             )
         } else {
             dedupeByGap(candidates.sortedByDescending { it.score }, minGapSec = 8f)
         }
 
-        val scoreMin = ranked.minOf { it.score }
-        val scoreMax = ranked.maxOf { it.score }
-
         fun toClip(candidate: VocalCandidate): ClipInfo {
-            val normalized = if (scoreMax - scoreMin < 1e-4f) {
-                0.55f
-            } else {
-                ((candidate.score - scoreMin) / (scoreMax - scoreMin)).coerceIn(0f, 1f)
-            }
-            val confidence = (0.35f + normalized * 0.6f).coerceIn(0.35f, 0.95f)
-            val start = candidate.startSec.coerceIn(0f, maxStartSec)
+            val start = candidate.startSec.coerceIn(0f, maxStartFrame.toFloat() / sampleRate)
             return ClipInfo(
                 startSec = start,
-                endSec = (start + clipDurationSec).coerceAtMost(durationSec),
+                endSec = start + clipDurationSec,
                 durationSec = clipDurationSec,
-                confidence = confidence,
+                confidence = 0f,
                 vocalEnergy = candidate.energy,
             )
         }
@@ -246,6 +249,7 @@ object LocalAudioProcessor {
             songDuration = durationSec,
             bestClip = best,
             alternatives = ranked.drop(1).take(4).map(::toClip),
+            analysisSuccessful = false,
         )
     }
 
@@ -253,7 +257,9 @@ object LocalAudioProcessor {
      * Reverses an existing WAV or any decodable file. Simple single-pass.
      */
     fun reverseWav(inputFile: File, outputFile: File) {
-        val data = decodeToPcm(inputFile, startSec = 0f, maxDurationSec = 60f)
+        val (_, durationSec) = readAudioMeta(inputFile)
+        require(durationSec > 0f) { "Audio duration is unavailable" }
+        val data = decodeToPcm(inputFile, startSec = 0f, maxDurationSec = durationSec, requireExact = false)
         val reversed = reversePcm(data.pcm, data.channels)
         val normalized = normalizePcm(reversed)
         writeWav(normalized, outputFile, sampleRate = data.sampleRate, channels = data.channels)
@@ -265,110 +271,249 @@ object LocalAudioProcessor {
         file: File,
         startSec: Float,
         maxDurationSec: Float,
+        requireExact: Boolean = true,
     ): PcmData {
+        require(file.isFile && file.length() > 0L) { "Audio file is missing or empty" }
+        require(startSec.isFinite() && startSec >= 0f) { "Clip start must be finite and non-negative" }
+        require(maxDurationSec.isFinite() && maxDurationSec > 0f) {
+            "Clip duration must be finite and positive"
+        }
+
         val extractor = MediaExtractor()
-        extractor.setDataSource(file.absolutePath)
+        var codec: MediaCodec? = null
+        var codecStarted = false
+        try {
+            extractor.setDataSource(file.absolutePath)
 
-        // Find the first audio track
-        var trackIndex = -1
-        var format: MediaFormat? = null
-        for (i in 0 until extractor.trackCount) {
-            val fmt = extractor.getTrackFormat(i)
-            if (fmt.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
-                trackIndex = i
-                format = fmt
-                break
+            var trackIndex = -1
+            var inputFormat: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val candidate = extractor.getTrackFormat(i)
+                if (candidate.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    trackIndex = i
+                    inputFormat = candidate
+                    break
+                }
             }
-        }
-        checkNotNull(format) { "No audio track found in ${file.name}" }
+            val format = checkNotNull(inputFormat) { "No audio track found in ${file.name}" }
+            val inputSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            val inputChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            require(inputSampleRate > 0 && inputChannels > 0) { "Invalid audio track format" }
+            val mime = checkNotNull(format.getString(MediaFormat.KEY_MIME)) { "Missing audio MIME type" }
+            val startUs = (startSec.toDouble() * 1_000_000.0).roundToLong()
+            val endUs = ((startSec.toDouble() + maxDurationSec) * 1_000_000.0).roundToLong()
+            if (requireExact && format.containsKey(MediaFormat.KEY_DURATION)) {
+                val trackDurationUs = format.getLong(MediaFormat.KEY_DURATION)
+                val oneSampleUs = 1_000_000L / inputSampleRate
+                require(startUs < trackDurationUs && endUs <= trackDurationUs + oneSampleUs) {
+                    "Requested clip extends beyond the audio duration"
+                }
+            }
 
-        extractor.selectTrack(trackIndex)
+            extractor.selectTrack(trackIndex)
+            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            require(extractor.sampleTime >= 0L) { "No audio samples at the requested start time" }
 
-        val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        val channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-            format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        } else {
-            1
-        }
-        val mime = format.getString(MediaFormat.KEY_MIME)!!
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+            codecStarted = true
 
-        // Seek to start position
-        val startUs = (startSec * 1_000_000L).toLong()
-        val endUs = ((startSec + maxDurationSec) * 1_000_000L).toLong()
-        extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            data class PcmChunk(
+                val timestampUs: Long,
+                val sampleRate: Int,
+                val channels: Int,
+                val samples: ShortArray,
+            )
 
-        val codec = MediaCodec.createDecoderByType(mime)
-        codec.configure(format, null, null, 0)
-        codec.start()
+            val chunks = mutableListOf<PcmChunk>()
+            var outputSampleRate = inputSampleRate
+            var outputChannels = inputChannels
+            var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
+            var sawOutputFormat = false
+            var inputDone = false
+            var outputDone = false
+            val bufferInfo = MediaCodec.BufferInfo()
 
-        val bufferInfo = MediaCodec.BufferInfo()
-        val pcmChunks = mutableListOf<ShortArray>()
-        var inputDone = false
-        var outputDone = false
-
-        while (!outputDone) {
-            // Feed input
-            if (!inputDone) {
-                val inIdx = codec.dequeueInputBuffer(10_000L)
-                if (inIdx >= 0) {
-                    val buf = codec.getInputBuffer(inIdx)!!
-                    val sampleSize = extractor.readSampleData(buf, 0)
-                    val sampleTime = extractor.sampleTime
-
-                    when {
-                        sampleSize < 0 || sampleTime > endUs -> {
+            while (!outputDone) {
+                if (!inputDone) {
+                    val inputIndex = codec.dequeueInputBuffer(10_000L)
+                    if (inputIndex >= 0) {
+                        val inputBuffer = checkNotNull(codec.getInputBuffer(inputIndex)) {
+                            "Decoder returned a missing input buffer"
+                        }
+                        inputBuffer.clear()
+                        val sampleSize = extractor.readSampleData(inputBuffer, 0)
+                        val sampleTimeUs = extractor.sampleTime
+                        if (sampleSize < 0 || sampleTimeUs < 0L || sampleTimeUs >= endUs) {
                             codec.queueInputBuffer(
-                                inIdx, 0, 0, 0,
-                                MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                inputIndex, 0, 0, 0L,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM,
                             )
                             inputDone = true
-                        }
-                        else -> {
-                            codec.queueInputBuffer(inIdx, 0, sampleSize, sampleTime, 0)
+                        } else {
+                            codec.queueInputBuffer(inputIndex, 0, sampleSize, sampleTimeUs, 0)
                             extractor.advance()
+                        }
+                    }
+                }
+
+                when (val outputIndex = codec.dequeueOutputBuffer(bufferInfo, 10_000L)) {
+                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val outputFormat = codec.outputFormat
+                        val changedRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        val changedChannels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        require(changedRate > 0 && changedChannels > 0) {
+                            "Decoder returned an invalid PCM output format"
+                        }
+                        if (chunks.isNotEmpty()) {
+                            require(changedRate == outputSampleRate && changedChannels == outputChannels) {
+                                "Decoder changed PCM rate or channel count during output"
+                            }
+                        }
+                        outputSampleRate = changedRate
+                        outputChannels = changedChannels
+                        if (outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            pcmEncoding = outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        }
+                        sawOutputFormat = true
+                    }
+                    MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
+                    else -> if (outputIndex >= 0) {
+                        try {
+                            if (bufferInfo.size > 0 && bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                                require(sawOutputFormat) {
+                                    "Decoder produced PCM before announcing its output format"
+                                }
+                                val outputBuffer = checkNotNull(codec.getOutputBuffer(outputIndex)) {
+                                    "Decoder returned a missing output buffer"
+                                }.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+                                outputBuffer.position(bufferInfo.offset)
+                                outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                                val pcmSamples = decodePcmBuffer(
+                                    outputBuffer.slice().order(ByteOrder.LITTLE_ENDIAN),
+                                    pcmEncoding,
+                                    outputChannels,
+                                )
+                                if (pcmSamples.isNotEmpty()) {
+                                    chunks += PcmChunk(
+                                        timestampUs = bufferInfo.presentationTimeUs,
+                                        sampleRate = outputSampleRate,
+                                        channels = outputChannels,
+                                        samples = pcmSamples,
+                                    )
+                                }
+                            }
+                            if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                                outputDone = true
+                            }
+                        } finally {
+                            codec.releaseOutputBuffer(outputIndex, false)
                         }
                     }
                 }
             }
 
-            // Drain output
-            val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
-            if (outIdx >= 0) {
-                if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
-                    outputDone = true
+            require(chunks.isNotEmpty()) { "No decoded audio samples" }
+            require(sawOutputFormat) { "Decoder did not announce a PCM output format" }
+            require(chunks.all { it.sampleRate == outputSampleRate && it.channels == outputChannels }) {
+                "Decoder output format is inconsistent"
+            }
+
+            val startFrame = (startSec.toDouble() * outputSampleRate).roundToLong()
+            val requestedFrames = (maxDurationSec.toDouble() * outputSampleRate).roundToInt()
+            val result = ShortArray(Math.multiplyExact(requestedFrames, outputChannels))
+            val written = BooleanArray(requestedFrames)
+            for (chunk in chunks) {
+                require(chunk.timestampUs >= 0L && chunk.samples.size % outputChannels == 0) {
+                    "Decoder produced invalid frame alignment or timestamps"
                 }
-                val outBuf = codec.getOutputBuffer(outIdx)!!
-                outBuf.position(bufferInfo.offset)
-                outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                val chunkStartFrame =
+                    (chunk.timestampUs.toDouble() * outputSampleRate / 1_000_000.0).roundToLong()
+                val frameCount = chunk.samples.size / outputChannels
+                for (frame in 0 until frameCount) {
+                    val targetFrame = chunkStartFrame + frame - startFrame
+                    if (targetFrame !in 0 until requestedFrames.toLong()) continue
+                    val target = targetFrame.toInt()
+                    for (channel in 0 until outputChannels) {
+                        result[target * outputChannels + channel] =
+                            chunk.samples[frame * outputChannels + channel]
+                    }
+                    written[target] = true
+                }
+            }
 
-                val shorts = ShortArray(bufferInfo.size / 2)
-                outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
-                pcmChunks.add(shorts)
-
-                codec.releaseOutputBuffer(outIdx, false)
+            val decodedFrames = written.indexOfFirst { !it }.let { if (it < 0) requestedFrames else it }
+            require(written.take(decodedFrames).all { it }) {
+                "Decoded audio has a gap before the requested clip boundary"
+            }
+            if (requireExact) {
+                require(decodedFrames == requestedFrames) {
+                    "Requested clip duration is not available at the decoded sample rate"
+                }
+                return PcmData(result, outputSampleRate, outputChannels)
+            }
+            require(decodedFrames > 0) { "No decoded samples in the requested range" }
+            return PcmData(
+                result.copyOf(decodedFrames * outputChannels),
+                outputSampleRate,
+                outputChannels,
+            )
+        } finally {
+            try {
+                if (codecStarted) codec?.stop()
+            } finally {
+                try {
+                    codec?.release()
+                } finally {
+                    extractor.release()
+                }
             }
         }
+    }
 
-        codec.stop()
-        codec.release()
-        extractor.release()
-
-        // Flatten chunks
-        val totalSize = pcmChunks.sumOf { it.size }
-        val result = ShortArray(totalSize)
-        var pos = 0
-        for (chunk in pcmChunks) {
-            chunk.copyInto(result, pos)
-            pos += chunk.size
+    private fun decodePcmBuffer(buffer: ByteBuffer, encoding: Int, channels: Int): ShortArray {
+        require(channels > 0) { "Invalid decoder channel count" }
+        val bytesPerSample = when (encoding) {
+            AudioFormat.ENCODING_PCM_8BIT -> 1
+            AudioFormat.ENCODING_PCM_16BIT -> 2
+            AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+            AudioFormat.ENCODING_PCM_32BIT,
+            AudioFormat.ENCODING_PCM_FLOAT -> 4
+            else -> error("Unsupported decoder PCM encoding: $encoding")
         }
-        return PcmData(result, sampleRate, channels)
+        require(buffer.remaining() % (bytesPerSample * channels) == 0) {
+            "Decoder PCM buffer is not frame-aligned"
+        }
+        val samples = ShortArray(buffer.remaining() / bytesPerSample)
+        for (index in samples.indices) {
+            val value = when (encoding) {
+                AudioFormat.ENCODING_PCM_8BIT -> ((buffer.get().toInt() and 0xff) - 128) shl 8
+                AudioFormat.ENCODING_PCM_16BIT -> buffer.short.toInt()
+                AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+                    val raw = (buffer.get().toInt() and 0xff) or
+                        ((buffer.get().toInt() and 0xff) shl 8) or
+                        (buffer.get().toInt() shl 16)
+                    raw shr 8
+                }
+                AudioFormat.ENCODING_PCM_32BIT -> buffer.int shr 16
+                AudioFormat.ENCODING_PCM_FLOAT -> {
+                    val normalized = buffer.float.coerceIn(-1f, 1f)
+                    (normalized * Short.MAX_VALUE).roundToInt()
+                }
+                else -> error("Unsupported decoder PCM encoding: $encoding")
+            }
+            samples[index] = value.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return samples
     }
 
     // ── PCM manipulation ──────────────────────────────────────────────────────
 
     private fun reversePcm(pcm: ShortArray, channels: Int): ShortArray {
+        require(channels > 0 && pcm.size % channels == 0) { "PCM data is not frame-aligned" }
         val result = pcm.copyOf()
-        val frameSize = channels.coerceAtLeast(1)
+        val frameSize = channels
         var left = 0
         var right = result.size - frameSize
         while (left < right) {
@@ -389,7 +534,8 @@ object LocalAudioProcessor {
      */
     private fun applyReverseMask(pcm: ShortArray, sampleRate: Int, channels: Int): ShortArray {
         if (pcm.isEmpty()) return pcm
-        val frameSize = channels.coerceAtLeast(1)
+        require(channels > 0 && pcm.size % channels == 0) { "PCM data is not frame-aligned" }
+        val frameSize = channels
         val output = pcm.copyOf()
 
         // One-pole low-pass per channel
@@ -410,15 +556,16 @@ object LocalAudioProcessor {
 
         // Short echo to blur transient clarity
         val delayFrames = (sampleRate * 0.03f).toInt().coerceAtLeast(1)
-        val delaySamples = delayFrames * frameSize
         val mix = 0.28f
-        i = delaySamples
-        while (i < output.size) {
-            val wet = output[i - delaySamples].toInt()
-            val dry = output[i].toInt()
-            val mixed = (dry + (wet * mix)).toInt()
-            output[i] = mixed.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-            i += 1
+        for (frame in delayFrames until output.size / frameSize) {
+            for (channel in 0 until frameSize) {
+                val index = frame * frameSize + channel
+                val wet = output[index - delayFrames * frameSize].toInt()
+                val dry = output[index].toInt()
+                val mixed = (dry + (wet * mix)).toInt()
+                output[index] =
+                    mixed.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
         }
 
         return output
@@ -480,7 +627,7 @@ object LocalAudioProcessor {
                     break
                 }
             }
-            sr to durationSec.coerceAtLeast(DEFAULT_CLIP_DURATION_SEC)
+            sr to durationSec
         } finally {
             extractor.release()
         }
@@ -504,10 +651,22 @@ object LocalAudioProcessor {
         channels: Int,
         bitsPerSample: Int = 16,
     ) {
-        val dataSize = pcm.size * 2
+        require(sampleRate > 0 && channels in 1..0xffff) { "Invalid WAV format" }
+        require(bitsPerSample == 16 && pcm.isNotEmpty() && pcm.size % channels == 0) {
+            "WAV data must contain complete 16-bit PCM frames"
+        }
+        val dataSizeLong = pcm.size.toLong() * (bitsPerSample / 8)
+        require(dataSizeLong <= Int.MAX_VALUE.toLong() - 36L) {
+            "WAV data exceeds the supported RIFF size limit"
+        }
+        val dataSize = dataSizeLong.toInt()
         val totalSize = 36 + dataSize
+        val blockAlign = channels * bitsPerSample / 8
+        val byteRate = sampleRate.toLong() * blockAlign
+        require(byteRate <= Int.MAX_VALUE) { "WAV byte rate exceeds the supported range" }
 
         RandomAccessFile(outputFile, "rw").use { raf ->
+            raf.setLength(0L)
             fun writeInt(v: Int) = raf.write(
                 ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array()
             )
@@ -527,8 +686,8 @@ object LocalAudioProcessor {
             writeShort(1)                          // PCM format
             writeShort(channels)
             writeInt(sampleRate)
-            writeInt(sampleRate * channels * bitsPerSample / 8) // byte rate
-            writeShort(channels * bitsPerSample / 8)            // block align
+            writeInt(byteRate.toInt())                          // byte rate
+            writeShort(blockAlign)                              // block align
             writeShort(bitsPerSample)
 
             // data chunk

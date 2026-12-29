@@ -2,16 +2,41 @@
 Data models for the Reverse Beat Audio API
 """
 
-from pydantic import BaseModel, Field
 from typing import Optional
+
+from pydantic import BaseModel, Field, model_validator
 
 
 class ClipInfo(BaseModel):
-    start_sec: float = Field(..., description="Clip start time in seconds")
-    end_sec: float = Field(..., description="Clip end time in seconds")
-    duration: float = Field(default=6.0, description="Clip duration in seconds")
-    confidence: float = Field(..., ge=0.0, le=1.0, description="Vocal detection confidence")
-    vocal_energy: float = Field(..., description="Mean vocal band RMS energy")
+    start_sec: float = Field(..., ge=0.0, allow_inf_nan=False, description="Clip start time in seconds")
+    end_sec: float = Field(..., ge=0.0, allow_inf_nan=False, description="Clip end time in seconds")
+    duration: float = Field(
+        default=6.0,
+        gt=0.0,
+        allow_inf_nan=False,
+        description="Clip duration in seconds",
+    )
+    confidence: float = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Calibrated confidence; zero when only heuristic ranking is available",
+    )
+    vocal_energy: float = Field(
+        ...,
+        ge=0.0,
+        allow_inf_nan=False,
+        description="Mean vocal band RMS energy",
+    )
+
+    @model_validator(mode="after")
+    def validate_boundaries(self):
+        if self.end_sec <= self.start_sec:
+            raise ValueError("Clip end must be after its start")
+        if abs((self.end_sec - self.start_sec) - self.duration) > 1e-3:
+            raise ValueError("Clip timestamps do not match the declared duration")
+        return self
 
     @property
     def timestamp_label(self) -> str:
@@ -25,11 +50,20 @@ class ClipInfo(BaseModel):
 
 class AnalysisResult(BaseModel):
     job_id: str
-    song_duration: float = Field(..., description="Total song duration in seconds")
-    best_clip: ClipInfo = Field(..., description="Best recommended clip")
+    song_duration: float = Field(
+        ...,
+        gt=0.0,
+        allow_inf_nan=False,
+        description="Total song duration in seconds",
+    )
+    best_clip: Optional[ClipInfo] = Field(None, description="Recommended clip, when analysis succeeds")
     alternatives: list[ClipInfo] = Field(
         default_factory=list,
         description="Up to 3 alternative clip options"
+    )
+    analysis_successful: bool = Field(
+        default=False,
+        description="Whether analysis produced a reliable clip recommendation",
     )
     message: str = Field(default="Analysis complete")
 

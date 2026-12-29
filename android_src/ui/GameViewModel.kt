@@ -90,16 +90,12 @@ class GameViewModel @Inject constructor(
     private var analysisJob: Job? = null
 
     private val autoConfidenceThreshold = 0.95f
-    private val clipPadSec = 1f
-
     init {
         seedDefaultPlayers()
     }
 
     private fun toPlaybackWindow(clip: ClipInfo): Pair<Float, Float> {
-        val start = (clip.startSec - clipPadSec).coerceAtLeast(0f)
-        val duration = clip.durationSec + clipPadSec * 2f
-        return start to duration
+        return clip.startSec to clip.durationSec
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -183,8 +179,12 @@ class GameViewModel @Inject constructor(
             try {
                 val result = analyzeSongUseCase(song.uri)
                 _analysisState.value = UiState.Success(result)
-                _selectedClip.value = result.bestClip
-                if (result.bestClip.confidence >= autoConfidenceThreshold && !_manualSelection.value) {
+                _selectedClip.value = result.bestClip.takeIf { result.analysisSuccessful }
+                if (
+                    result.analysisSuccessful &&
+                    result.bestClip.confidence >= autoConfidenceThreshold &&
+                    !_manualSelection.value
+                ) {
                     startRound()
                 } else {
                     _manualSelection.value = true

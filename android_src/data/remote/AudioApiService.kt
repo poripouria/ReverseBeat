@@ -38,8 +38,9 @@ interface AudioApiService {
 data class AnalysisResponse(
     val job_id: String,
     val song_duration: Float,
-    val best_clip: ClipDto,
+    val best_clip: ClipDto?,
     val alternatives: List<ClipDto> = emptyList(),
+    val analysis_successful: Boolean = false,
     val message: String = "",
 )
 

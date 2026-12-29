@@ -461,8 +461,8 @@ fun SongSelectionScreen(
                             strokeWidth = 2.dp,
                         )
                         Column {
-                            Text("🤖 پردازش هوشمند صدا...", color = RbTextPrimary, fontSize = 14.sp)
-                            Text("تشخیص بهترین بخش وکال", color = RbTextMuted, fontSize = 12.sp)
+                            Text("در حال بررسی صدا...", color = RbTextPrimary, fontSize = 14.sp)
+                            Text("رتبه‌بندی تقریبی بخش‌های آهنگ", color = RbTextMuted, fontSize = 12.sp)
                         }
                     }
                 }
@@ -470,10 +470,9 @@ fun SongSelectionScreen(
 
             is UiState.Success -> {
                 val result = state.data
-                val clipDuration = result.bestClip.durationSec.coerceAtLeast(1f)
-                val windowDuration = clipDuration + 2f
+                val clipDuration = result.bestClip.durationSec
+                val windowDuration = clipDuration
                 val maxStart = (result.songDuration - windowDuration).coerceAtLeast(0f)
-                val padSec = 1f
 
                 fun fmt(sec: Float): String {
                     val total = sec.toInt().coerceAtLeast(0)
@@ -482,15 +481,9 @@ fun SongSelectionScreen(
                     return "${minutes}:${seconds.toString().padStart(2, '0')}"
                 }
 
-                fun paddedLabel(clip: ClipInfo): String {
-                    val start = (clip.startSec - padSec).coerceAtLeast(0f)
-                    val maxEnd = if (result.songDuration > 0f) result.songDuration else (clip.endSec + padSec)
-                    val end = (clip.endSec + padSec).coerceAtMost(maxEnd)
-                    return "${fmt(start)} – ${fmt(end)}"
-                }
-
                 LaunchedEffect(result.jobId) {
-                    manualStartSec = result.bestClip.startSec.coerceIn(0f, maxStart)
+                    manualStartSec = (if (result.analysisSuccessful) result.bestClip.startSec else 0f)
+                        .coerceIn(0f, maxStart)
                     manualStartText = manualStartSec.toInt().toString()
                 }
 
@@ -511,19 +504,24 @@ fun SongSelectionScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("🤖 پردازش هوشمند", color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        SuccessBadge("آماده")
+                        Text(
+                            if (result.analysisSuccessful) "🤖 تحلیل صدا" else "🔎 رتبه‌بندی تقریبی",
+                            color = RbTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        SuccessBadge(if (result.analysisSuccessful) "آماده" else "انتخاب دستی")
                     }
                     Spacer(Modifier.height(12.dp))
 
-                    if (manualSelectionEnabled) {
+                    if (result.analysisSuccessful && manualSelectionEnabled) {
                         // Best clip
                         Text("بهترین بخش وکال:", color = RbTextMuted, fontSize = 12.sp)
                         Spacer(Modifier.height(6.dp))
                         AlternativeClipRow(
                             clip = result.bestClip,
                             isSelected = selectedClip == result.bestClip,
-                            displayLabel = paddedLabel(result.bestClip),
+                            displayLabel = "${fmt(result.bestClip.startSec)} – ${fmt(result.bestClip.endSec)}",
                             onPreview = { onPreviewClip(result.bestClip) },
                             onSelect = { onSelectClip(result.bestClip) },
                         )
@@ -537,7 +535,7 @@ fun SongSelectionScreen(
                                 AlternativeClipRow(
                                     clip = alt,
                                     isSelected = alt == selectedClip,
-                                    displayLabel = paddedLabel(alt),
+                                    displayLabel = "${fmt(alt.startSec)} – ${fmt(alt.endSec)}",
                                     onPreview = { onPreviewClip(alt) },
                                     onSelect = { onSelectClip(alt) },
                                 )
@@ -575,10 +573,10 @@ fun SongSelectionScreen(
                         Slider(
                             value = manualStartSec.coerceIn(0f, maxStart),
                             onValueChange = {
-                                manualStartSec = it
-                                manualStartText = it.toInt().toString()
+                                manualStartSec = it.coerceIn(0f, maxStart)
+                                manualStartText = manualStartSec.toInt().toString()
                             },
-                            valueRange = 0f..maxStart,
+                            valueRange = 0f..maxStart.coerceAtLeast(0.01f),
                         )
 
                         OutlinedTextField(
@@ -636,6 +634,12 @@ fun SongSelectionScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GhostButton(text = "🔄 تلاش مجدد", onClick = onRetry, modifier = Modifier.weight(1f))
                         }
+                    } else if (!result.analysisSuccessful) {
+                        Text(
+                            "تشخیص قابل‌اعتماد وکال انجام نشد؛ یک بخش شش‌ثانیه‌ای را دستی انتخاب کنید.",
+                            color = RbTextMuted,
+                            fontSize = 12.sp,
+                        )
                     } else {
                         Text(
                             text = "✅ بهترین بخش انتخاب شد. در حال آماده‌سازی راند...",

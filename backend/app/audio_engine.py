@@ -1,26 +1,91 @@
-"""
-AudioEngine — Smart vocal detection and audio processing core.
+"""Audio decoding, heuristic clip ranking, exact clipping, and reversal."""
 
-Uses a multi-stage pipeline:
-1. Load audio with librosa (handles MP3/WAV/AAC via ffmpeg)
-2. Compute spectral features (RMS energy, spectral centroid, MFCCs)
-3. Voice Activity Detection using energy thresholding + zero-crossing rate
-4. Score each candidate window: clarity, energy, position in song
-5. Pick the best 6-second window
-6. Extract, reverse, and export
-"""
-
-import numpy as np
-import librosa
-import soundfile as sf
-from pathlib import Path
 from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
 from typing import Optional
-import warnings
 
-warnings.filterwarnings("ignore")
+import audioread
+import librosa
+import numpy as np
+import soundfile as sf
+from scipy.signal import butter, resample_poly, sosfilt
 
 from app.models import AnalysisResult, ClipInfo
+
+
+class AudioDecodeError(ValueError):
+    """Raised when an uploaded file cannot be decoded as audio."""
+
+
+class ClipBoundaryError(ValueError):
+    """Raised when a requested clip is invalid or outside the decoded audio."""
+
+
+def load_audio_file(
+    path: str | Path,
+    *,
+    sample_rate: Optional[int] = None,
+    mono: bool = False,
+) -> tuple[np.ndarray, int]:
+    """Decode an audio file into finite float32 samples without discarding channels."""
+    audio_path = Path(path)
+    if not audio_path.is_file() or audio_path.stat().st_size == 0:
+        raise AudioDecodeError("Audio file is missing or empty")
+
+    try:
+        decoded, source_rate = librosa.load(
+            str(audio_path),
+            sr=None,
+            mono=False,
+            dtype=np.float32,
+        )
+    except (
+        audioread.NoBackendError,
+        EOFError,
+        OSError,
+        RuntimeError,
+        ValueError,
+        sf.LibsndfileError,
+    ) as exc:
+        raise AudioDecodeError(f"Could not decode audio file: {exc}") from exc
+
+    decoded = np.asarray(decoded, dtype=np.float32)
+    if decoded.ndim == 1:
+        decoded = decoded[np.newaxis, :]
+    if decoded.ndim != 2:
+        raise AudioDecodeError("Decoded audio has an unsupported channel layout")
+    if decoded.shape[1] == 0 or not np.isfinite(decoded).all():
+        raise AudioDecodeError("Decoded audio is empty or contains non-finite samples")
+
+    decoded_rate = int(source_rate)
+    if sample_rate is not None:
+        if sample_rate <= 0:
+            raise ValueError("Target sample rate must be positive")
+        if sample_rate != decoded_rate:
+            source_frames = decoded.shape[1]
+            ratio = Fraction(sample_rate, decoded_rate)
+            decoded = resample_poly(
+                decoded,
+                up=ratio.numerator,
+                down=ratio.denominator,
+                axis=-1,
+            ).astype(np.float32, copy=False)
+            expected_frames = round(source_frames * sample_rate / decoded_rate)
+            decoded = _fit_sample_count(decoded, expected_frames)
+            decoded_rate = sample_rate
+
+    if mono:
+        decoded = decoded.mean(axis=0, dtype=np.float32)
+    return decoded, decoded_rate
+
+
+def _fit_sample_count(samples: np.ndarray, sample_count: int) -> np.ndarray:
+    if samples.shape[-1] == sample_count:
+        return samples
+    if samples.shape[-1] > sample_count:
+        return samples[..., :sample_count]
+    return np.pad(samples, [(0, 0)] * (samples.ndim - 1) + [(0, sample_count - samples.shape[-1])])
 
 
 @dataclass
@@ -34,76 +99,57 @@ class VocalWindow:
 
 
 class AudioEngine:
-    # ── Constants ──────────────────────────────────────────────────
-    CLIP_DURATION = 6.0          # target clip length in seconds
-    MIN_SKIP_INTRO = 15.0        # skip at least the first 15s (intro)
-    MAX_SONG_POSITION = 0.75     # don't use the last 25% (outro)
-    VOCAL_FREQ_LOW = 80.0        # human voice lower bound (Hz)
-    VOCAL_FREQ_HIGH = 3500.0     # human voice upper bound (Hz)
-    SAMPLE_RATE = 22050          # librosa default SR
+    CLIP_DURATION = 6.0
+    MIN_SKIP_INTRO = 15.0
+    MAX_SONG_POSITION = 0.75
+    VOCAL_FREQ_LOW = 80.0
+    VOCAL_FREQ_HIGH = 3500.0
+    SAMPLE_RATE = 22050
     HOP_LENGTH = 512
     N_FFT = 2048
+    VOCAL_ENERGY_RATIO = 0.35
+    MIN_RMS_PERCENTILE = 40
 
-    # Voice-band energy ratio thresholds
-    VOCAL_ENERGY_RATIO = 0.35    # at least 35% energy must be in voice band
-    MIN_RMS_PERCENTILE = 40      # minimum loudness percentile to be considered
-
-    def __init__(self):
-        self._cache: dict = {}
-
-    # ──────────────────────────────────────────────────────────────
-    # PUBLIC API
-    # ──────────────────────────────────────────────────────────────
-
-    def analyze_and_find_best_clip(
-        self,
-        audio_path: str,
-        job_id: str,
-    ) -> AnalysisResult:
-        """
-        Full pipeline: load → analyze → find best clip → return metadata.
-        Does NOT modify the file on disk.
-        """
+    def analyze_and_find_best_clip(self, audio_path: str, job_id: str) -> AnalysisResult:
         y, sr = self._load_audio(audio_path)
-        duration = librosa.get_duration(y=y, sr=sr)
+        duration = y.size / sr
+        if duration < self.CLIP_DURATION:
+            return AnalysisResult(
+                job_id=job_id,
+                song_duration=round(duration, 2),
+                best_clip=None,
+                alternatives=[],
+                analysis_successful=False,
+                message="Audio is shorter than the required six-second clip.",
+            )
 
         windows = self._find_vocal_windows(y, sr, duration)
-
         if not windows:
-            # Fallback: use the middle of the song
-            mid = duration / 2
-            fallback_start = max(MIN_SKIP_INTRO, mid - 3.0)
-            best = VocalWindow(
-                start_sec=fallback_start,
-                end_sec=fallback_start + self.CLIP_DURATION,
-                score=0.3,
-                rms_energy=0.0,
-                spectral_centroid=0.0,
-                zcr=0.0,
+            return AnalysisResult(
+                job_id=job_id,
+                song_duration=round(duration, 2),
+                best_clip=None,
+                alternatives=[],
+                analysis_successful=False,
+                message="No reliable vocal candidate was found; select a clip manually.",
             )
-        else:
-            best = windows[0]
+
+        def as_clip(window: VocalWindow) -> ClipInfo:
+            return ClipInfo(
+                start_sec=round(window.start_sec, 6),
+                end_sec=round(window.end_sec, 6),
+                duration=self.CLIP_DURATION,
+                confidence=0.0,
+                vocal_energy=round(window.rms_energy, 6),
+            )
 
         return AnalysisResult(
             job_id=job_id,
             song_duration=round(duration, 2),
-            best_clip=ClipInfo(
-                start_sec=round(best.start_sec, 2),
-                end_sec=round(best.end_sec, 2),
-                duration=self.CLIP_DURATION,
-                confidence=round(best.score, 3),
-                vocal_energy=round(best.rms_energy, 4),
-            ),
-            alternatives=[
-                ClipInfo(
-                    start_sec=round(w.start_sec, 2),
-                    end_sec=round(w.end_sec, 2),
-                    duration=self.CLIP_DURATION,
-                    confidence=round(w.score, 3),
-                    vocal_energy=round(w.rms_energy, 4),
-                )
-                for w in windows[1:4]
-            ],
+            best_clip=as_clip(windows[0]),
+            alternatives=[as_clip(window) for window in windows[1:4]],
+            analysis_successful=False,
+            message="Heuristic ranking is not calibrated; manual selection is required.",
         )
 
     def clip_and_reverse(
@@ -112,32 +158,20 @@ class AudioEngine:
         output_path: str,
         start_sec: float = 0.0,
         duration_sec: float = 6.0,
-    ) -> None:
-        """Extract clip and reverse it. Output is a normalized WAV."""
-        y, sr = self._load_audio(input_path)
-
-        start_sample = int(start_sec * sr)
-        end_sample = int((start_sec + duration_sec) * sr)
-        clip = y[start_sample:end_sample]
-
-        # Reverse the waveform
-        reversed_clip = clip[::-1].copy()
-
-        # Normalize to prevent clipping
-        reversed_clip = self._normalize(reversed_clip)
-
-        sf.write(output_path, reversed_clip, sr, subtype="PCM_16")
+    ) -> tuple[int, int, int]:
+        """Write the reversed clip; return its sample rate and [start, end) sample bounds."""
+        y, sr = load_audio_file(input_path, mono=False)
+        clip = self._extract_samples(y, sr, start_sec, duration_sec)
+        start_sample = round(start_sec * sr)
+        end_sample = start_sample + clip.shape[-1]
+        reversed_clip = self._normalize(np.flip(clip, axis=-1).copy())
+        self._write_wav(output_path, reversed_clip, sr)
+        return sr, start_sample, end_sample
 
     def simple_reverse(self, input_path: str, output_path: str) -> None:
-        """Reverse an audio file without any smart processing."""
-        y, sr = self._load_audio(input_path)
-        reversed_y = y[::-1].copy()
-        reversed_y = self._normalize(reversed_y)
-        sf.write(output_path, reversed_y, sr, subtype="PCM_16")
-
-    # ──────────────────────────────────────────────────────────────
-    # VOCAL DETECTION PIPELINE
-    # ──────────────────────────────────────────────────────────────
+        y, sr = load_audio_file(input_path, mono=False)
+        reversed_audio = self._normalize(np.flip(y, axis=-1).copy())
+        self._write_wav(output_path, reversed_audio, sr)
 
     def _find_vocal_windows(
         self,
@@ -145,74 +179,93 @@ class AudioEngine:
         sr: int,
         duration: float,
     ) -> list[VocalWindow]:
-        """
-        Slide a 6-second window through the song and score each position.
-        Returns windows sorted by score descending.
-        """
-        # ── 1. Pre-compute frame-level features ────────────────────
+        clip_samples = round(self.CLIP_DURATION * sr)
+        if y.size < clip_samples:
+            return []
+
         rms = librosa.feature.rms(y=y, hop_length=self.HOP_LENGTH)[0]
         zcr = librosa.feature.zero_crossing_rate(y, hop_length=self.HOP_LENGTH)[0]
-        spectral_centroid = librosa.feature.spectral_centroid(
-            y=y, sr=sr, hop_length=self.HOP_LENGTH
+        centroid = librosa.feature.spectral_centroid(
+            y=y,
+            sr=sr,
+            hop_length=self.HOP_LENGTH,
+            n_fft=self.N_FFT,
         )[0]
+        high_hz = min(self.VOCAL_FREQ_HIGH, sr * 0.49)
+        if high_hz <= self.VOCAL_FREQ_LOW:
+            return []
+        bandpass = butter(
+            4,
+            [self.VOCAL_FREQ_LOW, high_hz],
+            fs=sr,
+            btype="bandpass",
+            output="sos",
+        )
+        rms_voice = librosa.feature.rms(
+            y=sosfilt(bandpass, y),
+            hop_length=self.HOP_LENGTH,
+        )[0]
+        vocal_ratio = rms_voice / np.maximum(rms, np.finfo(np.float32).eps)
 
-        # Bandpass filter to isolate voice frequencies
-        y_voiced = self._bandpass(y, sr, self.VOCAL_FREQ_LOW, self.VOCAL_FREQ_HIGH)
-        rms_voiced = librosa.feature.rms(y=y_voiced, hop_length=self.HOP_LENGTH)[0]
+        if not all(np.isfinite(features).all() for features in (rms, zcr, centroid, vocal_ratio)):
+            return []
 
-        # Energy ratio: voiced_band / total
-        total_rms = rms + 1e-8
-        vocal_ratio = rms_voiced / total_rms
+        search_start_frame = round(max(self.MIN_SKIP_INTRO, duration * 0.08) * sr)
+        max_start_frame = y.size - clip_samples
+        search_end_frame = min(max_start_frame, round(duration * self.MAX_SONG_POSITION * sr))
+        if search_start_frame > search_end_frame:
+            return []
+        rms_threshold = float(np.percentile(rms, self.MIN_RMS_PERCENTILE))
+        if not np.isfinite(rms_threshold) or rms_threshold <= 0:
+            return []
 
-        # ── 2. Define search bounds ─────────────────────────────────
-        search_start = max(self.MIN_SKIP_INTRO, duration * 0.08)
-        search_end = duration * self.MAX_SONG_POSITION
-        stride = 1.0  # slide by 1 second at a time
+        windows: list[VocalWindow] = []
+        stride_samples = sr
+        start_frame = search_start_frame
+        starts = list(range(start_frame, search_end_frame + 1, stride_samples))
+        if not starts or starts[-1] != search_end_frame:
+            starts.append(search_end_frame)
 
-        frames_per_sec = sr / self.HOP_LENGTH
-        rms_threshold = np.percentile(rms, self.MIN_RMS_PERCENTILE)
-
-        # ── 3. Score each window ────────────────────────────────────
-        windows = []
-        t = search_start
-
-        while t + self.CLIP_DURATION <= search_end:
-            f_start = int(t * frames_per_sec)
-            f_end = int((t + self.CLIP_DURATION) * frames_per_sec)
-            f_end = min(f_end, len(rms))
-
-            if f_end <= f_start:
-                break
-
-            window_rms = float(np.mean(rms[f_start:f_end]))
-            window_zcr = float(np.mean(zcr[f_start:f_end]))
-            window_centroid = float(np.mean(spectral_centroid[f_start:f_end]))
-            window_vocal_ratio = float(np.mean(vocal_ratio[f_start:f_end]))
+        for sample_start in starts:
+            first_feature = max(0, sample_start // self.HOP_LENGTH)
+            last_feature = min(
+                len(rms),
+                (sample_start + clip_samples + self.HOP_LENGTH - 1) // self.HOP_LENGTH + 1,
+            )
+            if last_feature <= first_feature:
+                continue
+            window_rms = float(np.mean(rms[first_feature:last_feature]))
+            window_zcr = float(np.mean(zcr[first_feature:last_feature]))
+            window_centroid = float(np.mean(centroid[first_feature:last_feature]))
+            window_vocal_ratio = float(np.mean(vocal_ratio[first_feature:last_feature]))
+            if not all(
+                np.isfinite(value)
+                for value in (window_rms, window_zcr, window_centroid, window_vocal_ratio)
+            ):
+                continue
 
             score = self._score_window(
                 rms=window_rms,
-                rms_threshold=float(rms_threshold),
+                rms_threshold=rms_threshold,
                 vocal_ratio=window_vocal_ratio,
                 zcr=window_zcr,
                 centroid=window_centroid,
-                position=t / duration,
+                position=(sample_start / sr) / duration,
             )
-
             if score > 0.0:
+                start_sec = sample_start / sr
                 windows.append(
                     VocalWindow(
-                        start_sec=t,
-                        end_sec=t + self.CLIP_DURATION,
+                        start_sec=start_sec,
+                        end_sec=start_sec + self.CLIP_DURATION,
                         score=score,
                         rms_energy=window_rms,
                         spectral_centroid=window_centroid,
                         zcr=window_zcr,
                     )
                 )
-            t += stride
 
-        # ── 4. Sort and de-duplicate (min 8s apart) ─────────────────
-        windows.sort(key=lambda w: w.score, reverse=True)
+        windows.sort(key=lambda window: window.score, reverse=True)
         return self._deduplicate_windows(windows, min_gap=8.0)
 
     def _score_window(
@@ -224,98 +277,88 @@ class AudioEngine:
         centroid: float,
         position: float,
     ) -> float:
-        """
-        Score a window based on multiple vocal characteristics.
-        Returns 0.0–1.0 (0.0 = skip this window).
-        """
-        # ── Hard gates ──────────────────────────────────────────────
-        if rms < rms_threshold * 0.7:
-            return 0.0  # Too quiet — likely silence or very soft
+        if not all(
+            np.isfinite(value)
+            for value in (rms, rms_threshold, vocal_ratio, zcr, centroid, position)
+        ):
+            return 0.0
+        if rms < rms_threshold * 0.7 or vocal_ratio < self.VOCAL_ENERGY_RATIO or zcr > 0.20:
+            return 0.0
 
-        if vocal_ratio < self.VOCAL_ENERGY_RATIO:
-            return 0.0  # Dominated by instruments, not vocals
-
-        # ── ZCR gate: pure percussion has very high ZCR ─────────────
-        # Vocals typically 0.02 – 0.15 ZCR
-        if zcr > 0.20:
-            return 0.0  # Likely pure drums/percussion
-
-        # ── Scoring components ───────────────────────────────────────
-        # 1. Loudness (want clear, not too quiet, not maxed out)
-        loudness_score = min(rms / (rms_threshold * 2), 1.0)
-
-        # 2. Vocal frequency ratio (more voice = better)
+        loudness_score = min(rms / max(rms_threshold * 2, 1e-8), 1.0)
         vocal_score = min(vocal_ratio / 0.65, 1.0)
-
-        # 3. Spectral centroid (voice is 200–2500 Hz range)
-        # Penalize if centroid is too high (cymbals/hi-hats) or too low (bass)
         centroid_norm = centroid / self.SAMPLE_RATE * 2
-        centroid_score = 1.0 - abs(centroid_norm - 0.15) * 3
-        centroid_score = max(0.0, min(centroid_score, 1.0))
-
-        # 4. Position preference: prefer verse/chorus, not intro or outro
+        centroid_score = max(0.0, min(1.0 - abs(centroid_norm - 0.15) * 3, 1.0))
         if position < 0.15:
-            position_score = 0.5  # Still intro-ish
-        elif 0.15 <= position <= 0.70:
-            position_score = 1.0  # Prime territory
+            position_score = 0.5
+        elif position <= 0.70:
+            position_score = 1.0
         else:
-            position_score = 0.7  # Late in song
+            position_score = 0.7
 
-        # ── Weighted combination ─────────────────────────────────────
         score = (
             0.30 * loudness_score
             + 0.35 * vocal_score
             + 0.20 * centroid_score
             + 0.15 * position_score
         )
-        return round(score, 4)
+        return float(score) if np.isfinite(score) else 0.0
 
+    @staticmethod
     def _deduplicate_windows(
-        self,
         windows: list[VocalWindow],
         min_gap: float = 8.0,
     ) -> list[VocalWindow]:
-        """Remove overlapping windows, keeping the highest-scored ones."""
-        result = []
-        for w in windows:
-            too_close = any(
-                abs(w.start_sec - r.start_sec) < min_gap for r in result
-            )
-            if not too_close:
-                result.append(w)
+        result: list[VocalWindow] = []
+        for window in windows:
+            if all(abs(window.start_sec - chosen.start_sec) >= min_gap for chosen in result):
+                result.append(window)
         return result
 
-    # ──────────────────────────────────────────────────────────────
-    # SIGNAL PROCESSING UTILITIES
-    # ──────────────────────────────────────────────────────────────
-
     def _load_audio(self, path: str) -> tuple[np.ndarray, int]:
-        """Load audio file, converting to mono float32."""
-        y, sr = librosa.load(path, sr=self.SAMPLE_RATE, mono=True)
-        return y, sr
+        mono_audio, sr = load_audio_file(
+            path,
+            sample_rate=self.SAMPLE_RATE,
+            mono=True,
+        )
+        return mono_audio, sr
 
-    def _bandpass(
-        self,
-        y: np.ndarray,
-        sr: int,
-        low_hz: float,
-        high_hz: float,
+    @staticmethod
+    def _extract_samples(
+        audio: np.ndarray,
+        sample_rate: int,
+        start_sec: float,
+        duration_sec: float,
     ) -> np.ndarray:
-        """
-        Simple bandpass filter using FFT zeroing.
-        Keeps only frequencies between low_hz and high_hz.
-        """
-        fft = np.fft.rfft(y)
-        freqs = np.fft.rfftfreq(len(y), d=1.0 / sr)
+        if not np.isfinite(start_sec) or start_sec < 0:
+            raise ClipBoundaryError("Clip start must be finite and non-negative")
+        if not np.isfinite(duration_sec) or duration_sec <= 0:
+            raise ClipBoundaryError("Clip duration must be finite and positive")
+        start_sample = round(start_sec * sample_rate)
+        sample_count = round(duration_sec * sample_rate)
+        if sample_count <= 0:
+            raise ClipBoundaryError("Clip duration is shorter than one sample")
+        end_sample = start_sample + sample_count
+        if end_sample > audio.shape[-1]:
+            raise ClipBoundaryError(
+                f"Requested clip ends at sample {end_sample}, "
+                f"but audio contains {audio.shape[-1]} samples"
+            )
+        return audio[..., start_sample:end_sample]
 
-        mask = (freqs >= low_hz) & (freqs <= high_hz)
-        fft_filtered = fft * mask
-        return np.fft.irfft(fft_filtered, n=len(y))
+    @staticmethod
+    def _write_wav(path: str, audio: np.ndarray, sample_rate: int) -> None:
+        if audio.size == 0 or not np.isfinite(audio).all():
+            raise ValueError("Cannot write empty or non-finite audio")
+        frames_first = audio.T if audio.ndim == 2 else audio
+        sf.write(path, frames_first, sample_rate, subtype="PCM_16", format="WAV")
 
-    def _normalize(self, y: np.ndarray, target_db: float = -3.0) -> np.ndarray:
-        """Normalize audio to target peak dB level."""
-        peak = np.max(np.abs(y))
+    @staticmethod
+    def _normalize(audio: np.ndarray, target_db: float = -3.0) -> np.ndarray:
+        if audio.size == 0 or not np.isfinite(audio).all():
+            raise ValueError("Cannot normalize empty or non-finite audio")
+        peak = float(np.max(np.abs(audio)))
         if peak < 1e-8:
-            return y
+            return audio
         target_peak = 10 ** (target_db / 20.0)
-        return y * (target_peak / peak)
+        return (audio * (target_peak / peak)).astype(np.float32, copy=False)

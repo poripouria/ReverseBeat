@@ -41,6 +41,7 @@ data class AnalysisResult(
     val songDuration: Float,
     val bestClip: ClipInfo,
     val alternatives: List<ClipInfo> = emptyList(),
+    val analysisSuccessful: Boolean = false,
 )
 
 data class ClipInfo(

@@ -26,3 +26,4 @@ Download the APK from the GitHub Releases page and install it on your Android de
 
 - This release is intended for Android devices.
 - If your browser warns about APK files, keep the download only if you trust the release source.
+- Game audio clips are six seconds; vocal separation and backend setup are documented in [backend/README.md](./backend/README.md).
