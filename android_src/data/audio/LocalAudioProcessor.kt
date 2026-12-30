@@ -27,6 +27,8 @@ object LocalAudioProcessor {
     private const val DEFAULT_CLIP_DURATION_SEC = 6f
     private const val MAX_ANALYSIS_DURATION_SEC = 4f * 60f
     private const val MAX_INITIAL_PTS_GAP_SEC = 0.25f
+    private const val MP3_DECODE_CONTEXT_US = 250_000L
+    private const val MP3_MIN_SEEK_PREROLL_US = 75_000L
 
     private data class VocalCandidate(
         val startSec: Float,
@@ -306,6 +308,7 @@ object LocalAudioProcessor {
             val inputChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             require(inputSampleRate > 0 && inputChannels > 0) { "Invalid audio track format" }
             val mime = checkNotNull(format.getString(MediaFormat.KEY_MIME)) { "Missing audio MIME type" }
+            val isMp3 = mime == "audio/mpeg"
             val trackDurationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
                 format.getLong(MediaFormat.KEY_DURATION)
             } else {
@@ -322,10 +325,16 @@ object LocalAudioProcessor {
                 }
             }
 
+            val decodeWindow = expandedDecodeWindowUs(
+                requestedStartUs = startUs,
+                requestedEndUs = endUs,
+                trackDurationUs = trackDurationUs,
+                prerollUs = if (isMp3) MP3_DECODE_CONTEXT_US else 0L,
+            )
             extractor.selectTrack(trackIndex)
-            var seekTargetUs = startUs
+            var seekTargetUs = decodeWindow.startUs
             var seekSampleTimeUs: Long
-            val seekMode = if (mime == "audio/mpeg") {
+            val seekMode = if (isMp3) {
                 MediaExtractor.SEEK_TO_PREVIOUS_SYNC
             } else {
                 MediaExtractor.SEEK_TO_CLOSEST_SYNC
@@ -336,11 +345,18 @@ object LocalAudioProcessor {
                 require(seekSampleTimeUs >= 0L) {
                     "No audio samples at the requested start time"
                 }
-                if (mime != "audio/mpeg" || seekSampleTimeUs <= startUs || seekTargetUs == 0L) {
+                val earliestAcceptableSampleUs =
+                    (startUs - MP3_MIN_SEEK_PREROLL_US).coerceAtLeast(0L)
+                if (
+                    !isMp3 ||
+                    seekSampleTimeUs <= earliestAcceptableSampleUs ||
+                    seekTargetUs == 0L
+                ) {
                     break
                 }
                 val earlierTargetUs =
-                    (seekTargetUs - (seekSampleTimeUs - startUs)).coerceAtLeast(0L)
+                    (seekTargetUs - (seekSampleTimeUs - earliestAcceptableSampleUs))
+                        .coerceAtLeast(0L)
                 if (earlierTargetUs >= seekTargetUs) break
                 seekTargetUs = earlierTargetUs
             } while (true)
@@ -372,7 +388,11 @@ object LocalAudioProcessor {
                         inputBuffer.clear()
                         val sampleSize = extractor.readSampleData(inputBuffer, 0)
                         val sampleTimeUs = extractor.sampleTime
-                        if (sampleSize < 0 || sampleTimeUs < 0L || sampleTimeUs >= endUs) {
+                        if (
+                            sampleSize < 0 ||
+                            sampleTimeUs < 0L ||
+                            sampleTimeUs >= decodeWindow.endUs
+                        ) {
                             codec.queueInputBuffer(
                                 inputIndex, 0, 0, 0L,
                                 MediaCodec.BUFFER_FLAG_END_OF_STREAM,
@@ -462,7 +482,7 @@ object LocalAudioProcessor {
                 requestedFrames = requestedFrames,
                 sampleRate = outputSampleRate,
                 channels = outputChannels,
-                appendSequentially = mime == "audio/mpeg",
+                appendSequentially = isMp3,
             )
             val result = mapping.samples
             val written = mapping.written
@@ -477,6 +497,7 @@ object LocalAudioProcessor {
                     "PCM decode: durationUs=$trackDurationUs, inputRate=$inputSampleRate, " +
                         "inputChannels=$inputChannels, outputRate=$outputSampleRate, " +
                         "outputChannels=$outputChannels, requestedUs=[$startUs,$endUs), " +
+                        "decodeWindowUs=[${decodeWindow.startUs},${decodeWindow.endUs}), " +
                         "seekTargetUs=$seekTargetUs, seekSampleTimeUs=$seekSampleTimeUs, " +
                         "startFrame=$startFrame, requestedFrames=$requestedFrames, " +
                         "firstInputPtsUs=$firstInputSampleTimeUs, " +

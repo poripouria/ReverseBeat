@@ -32,7 +32,7 @@ from app.vocal_separator import (
 )
 
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "2.1.0"
 ALLOWED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".aac", ".m4a", ".ogg", ".flac"}
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 TEMP_DIR = Path(tempfile.gettempdir()) / "reverse_beat"

@@ -7,6 +7,31 @@ internal data class PcmFrameRange(
     val endFrameExclusive: Int,
 )
 
+internal data class AudioDecodeWindow(
+    val startUs: Long,
+    val endUs: Long,
+)
+
+internal fun expandedDecodeWindowUs(
+    requestedStartUs: Long,
+    requestedEndUs: Long,
+    trackDurationUs: Long?,
+    prerollUs: Long,
+): AudioDecodeWindow {
+    require(requestedStartUs >= 0L) { "Requested start must be non-negative" }
+    require(requestedEndUs > requestedStartUs) { "Requested end must follow start" }
+    require(trackDurationUs == null || trackDurationUs >= 0L) {
+        "Track duration must be non-negative"
+    }
+    require(prerollUs >= 0L) { "Decode preroll must be non-negative" }
+
+    val expandedEndUs = Math.addExact(requestedEndUs, prerollUs)
+    return AudioDecodeWindow(
+        startUs = (requestedStartUs - prerollUs).coerceAtLeast(0L),
+        endUs = trackDurationUs?.let { expandedEndUs.coerceAtMost(it) } ?: expandedEndUs,
+    )
+}
+
 internal data class DecodedPcmChunk(
     val timestampUs: Long,
     val sampleRate: Int,

@@ -10,6 +10,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val appVersionName = "2.1.0"
+
 android {
     namespace = "com.reversebeat"
     compileSdk = 35
@@ -26,8 +28,8 @@ android {
         applicationId = "com.reversebeat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.1.0"
+        versionCode = 21
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -76,7 +78,7 @@ android {
 tasks.matching { it.name == "assembleDebug" }.configureEach {
     doLast {
         val buildType = "debug"
-        val versionName = "1.1.0"
+        val versionName = appVersionName
         
         // فقط در پوشه نهایی outputs دنبال فایل بگردیم تا مطمئن شویم نسخه کامل است
         val apkDir = file("build/outputs/apk/$buildType")
@@ -85,7 +87,8 @@ tasks.matching { it.name == "assembleDebug" }.configureEach {
         val apkFile = apkDir.listFiles()?.find { it.name.endsWith(".apk") }
         
         if (apkFile != null && apkFile.exists()) {
-            val destination = layout.projectDirectory.dir("../").file("ReverseBeat$versionName.apk")
+            val destination =
+                layout.projectDirectory.dir("../").file("ReverseBeat$versionName-debug.apk")
             apkFile.copyTo(destination.asFile, overwrite = true)
             println("Final APK found and copied: ${apkFile.absolutePath}")
         } else {

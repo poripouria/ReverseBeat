@@ -22,6 +22,30 @@ class PcmTimelineTest {
     }
 
     @Test
+    fun mp3DecodeWindowAddsObservedPrerollAndPostrollWithoutChangingClipBounds() {
+        val window = expandedDecodeWindowUs(
+            requestedStartUs = 63_026_669L,
+            requestedEndUs = 69_026_669L,
+            trackDurationUs = 225_384_489L,
+            prerollUs = 250_000L,
+        )
+
+        assertEquals(AudioDecodeWindow(62_776_669L, 69_276_669L), window)
+    }
+
+    @Test
+    fun expandedDecodeWindowClampsAtTrackBeginningAndEnd() {
+        val window = expandedDecodeWindowUs(
+            requestedStartUs = 0L,
+            requestedEndUs = 6_000_000L,
+            trackDurationUs = 6_050_000L,
+            prerollUs = 250_000L,
+        )
+
+        assertEquals(AudioDecodeWindow(0L, 6_050_000L), window)
+    }
+
+    @Test
     fun noMappedPcmReturnsNoRange() {
         assertNull(firstContiguousPcmFrameRange(booleanArrayOf(false, false, false), 3))
     }
@@ -239,6 +263,25 @@ class PcmTimelineTest {
         assertArrayEquals(shortArrayOf(1, 2, 3, 4), mapping.samples)
         assertEquals(3L, mapping.timestampGapFrames)
         assertEquals(0L, mapping.timestampOverlapFrames)
+    }
+
+    @Test
+    fun prerollAndPostrollPcmMapsOnlyTheExactRequestedFrames() {
+        val mapping = map(
+            chunks = listOf(
+                chunk(900, 1_000, 1, ShortArray(200) { it.toShort() }),
+            ),
+            startFrame = 1_000,
+            requestedFrames = 4,
+            sampleRate = 1_000,
+            channels = 1,
+            appendSequentially = true,
+        )
+
+        assertArrayEquals(shortArrayOf(100, 101, 102, 103), mapping.samples)
+        assertEquals(4, mapping.mappedFrameCount)
+        assertEquals(0, mapping.firstMappedFrame)
+        assertEquals(3, mapping.lastMappedFrame)
     }
 
     @Test
