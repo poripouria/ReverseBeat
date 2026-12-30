@@ -42,6 +42,8 @@ data class AnalysisResult(
     val bestClip: ClipInfo,
     val alternatives: List<ClipInfo> = emptyList(),
     val analysisSuccessful: Boolean = false,
+    val backendSuggestionsAvailable: Boolean = false,
+    val analysisMessage: String? = null,
 )
 
 data class ClipInfo(

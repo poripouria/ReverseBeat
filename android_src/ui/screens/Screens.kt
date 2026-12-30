@@ -482,7 +482,13 @@ fun SongSelectionScreen(
                 }
 
                 LaunchedEffect(result.jobId) {
-                    manualStartSec = (if (result.analysisSuccessful) result.bestClip.startSec else 0f)
+                    manualStartSec = (
+                        if (result.analysisSuccessful || result.backendSuggestionsAvailable) {
+                            result.bestClip.startSec
+                        } else {
+                            0f
+                        }
+                    )
                         .coerceIn(0f, maxStart)
                     manualStartText = manualStartSec.toInt().toString()
                 }
@@ -514,9 +520,30 @@ fun SongSelectionScreen(
                     }
                     Spacer(Modifier.height(12.dp))
 
-                    if (result.analysisSuccessful && manualSelectionEnabled) {
-                        // Best clip
-                        Text("بهترین بخش وکال:", color = RbTextMuted, fontSize = 12.sp)
+                    if (manualSelectionEnabled) {
+                        if (!result.analysisSuccessful) {
+                            Text(
+                                result.analysisMessage?.takeIf { it.isNotBlank() }
+                                    ?: if (result.backendSuggestionsAvailable) {
+                                        "پیشنهادهای آزمایشی کالیبره نشده‌اند؛ پیش از شروع دستی تأیید کنید."
+                                    } else {
+                                        "تشخیص قابل‌اعتماد وکال انجام نشد؛ یک بخش شش‌ثانیه‌ای را دستی انتخاب کنید."
+                                    },
+                                color = RbTextMuted,
+                                fontSize = 12.sp,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+
+                        Text(
+                            when {
+                                result.analysisSuccessful -> "بهترین بخش وکال:"
+                                result.backendSuggestionsAvailable -> "پیشنهاد آزمایشی وکال:"
+                                else -> "بخش تقریبی:"
+                            },
+                            color = RbTextMuted,
+                            fontSize = 12.sp,
+                        )
                         Spacer(Modifier.height(6.dp))
                         AlternativeClipRow(
                             clip = result.bestClip,

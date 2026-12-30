@@ -8,19 +8,15 @@ import android.net.Uri
 import com.reversebeat.data.repository.AudioRepository
 import com.reversebeat.domain.model.AnalysisResult
 import javax.inject.Inject
-import kotlinx.coroutines.withTimeoutOrNull
 
 // ── Analyze Song ──────────────────────────────────────────────────────────────
 class AnalyzeSongUseCase @Inject constructor(
     private val repo: AudioRepository,
 ) {
     /**
-     * Fully local vocal analysis on the phone.
+     * Runs singing analysis through the configured audio backend.
      */
-    suspend operator fun invoke(uri: Uri): AnalysisResult {
-        val result = withTimeoutOrNull(25_000) { repo.analyzeSong(uri) }
-        return result ?: repo.analyzeFallback(uri)
-    }
+    suspend operator fun invoke(uri: Uri): AnalysisResult = repo.analyzeSong(uri)
 }
 
 // ── Clip and Reverse ──────────────────────────────────────────────────────────

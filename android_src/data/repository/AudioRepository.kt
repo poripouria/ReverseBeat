@@ -31,11 +31,17 @@ class AudioRepository @Inject constructor(
     private val cacheDir: File
         get() = File(context.cacheDir, "reverse_beat").also { it.mkdirs() }
 
-    // ── Analyze song — fully local on-device ──────────────────────────────────
+    // ── Analyze song through the backend ──────────────────────────────────────
     suspend fun analyzeSong(uri: Uri): AnalysisResult = withContext(Dispatchers.IO) {
         val inputFile = copyUriToTempFile(uri)
         try {
-            LocalAudioProcessor.analyzeSong(inputFile)
+            val response = api.analyzeSong(buildFilePart(inputFile, "file"))
+            if (response.best_clip == null) {
+                return@withContext LocalAudioProcessor.fallbackAnalysis(inputFile).copy(
+                    analysisMessage = response.message,
+                )
+            }
+            response.toDomain()
         } finally {
             inputFile.delete()
         }
@@ -176,6 +182,8 @@ private fun com.reversebeat.data.remote.AnalysisResponse.toDomain(): AnalysisRes
         bestClip = clip.toDomain(),
         alternatives = alternatives.map { it.toDomain() },
         analysisSuccessful = analysis_successful,
+        backendSuggestionsAvailable = true,
+        analysisMessage = message,
     )
 }
 

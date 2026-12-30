@@ -3,6 +3,20 @@
 Install the backend and test dependencies with `python -m pip install -r requirements-dev.txt`.
 Run the API from this directory with `python main.py`.
 
+## Android emulator
+
+The Android debug app sends song analysis to `POST /analyze`; clip preview and reversal stay
+on-device. When the backend runs on the development host, forward its port to the emulator:
+
+```powershell
+adb reverse tcp:8765 tcp:8765
+python main.py
+```
+
+Without both `ELEMUSIC_MODEL_DIR` and a verified `SCNET_MODEL_PATH`, `/analyze` uses the
+uncalibrated heuristic path. Model-backed suggestions remain uncalibrated and require manual
+confirmation in the app.
+
 ## Singing detection and clip selection
 
 `POST /analyze` retains the existing response shape. With no singing model configured, it uses

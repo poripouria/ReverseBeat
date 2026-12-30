@@ -279,6 +279,19 @@ fun AlternativeClipRow(
     onPreview: () -> Unit,
     onSelect: () -> Unit,
 ) {
+    val scoreParts = buildList {
+        clip.singingScore?.let {
+            add("وکال ${String.format(java.util.Locale.ROOT, "%.2f", it)}")
+        }
+        clip.qualityScore?.let {
+            add("رتبه ${String.format(java.util.Locale.ROOT, "%.2f", it)}")
+        }
+    }
+    val scoreLabel = if (scoreParts.isEmpty()) {
+        "${clip.confidencePercent}%"
+    } else {
+        "${scoreParts.joinToString(" · ")} (غیرکالیبره)"
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -296,7 +309,7 @@ fun AlternativeClipRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(displayLabel ?: clip.timestampLabel, color = RbTextPrimary, fontSize = 13.sp)
             Spacer(Modifier.height(2.dp))
-            Text("${clip.confidencePercent}%", color = RbTextMuted, fontSize = 12.sp)
+            Text(scoreLabel, color = RbTextMuted, fontSize = 12.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = onPreview) {
