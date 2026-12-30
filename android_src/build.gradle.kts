@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val appVersionName = "2.1.0"
+val appVersionName = "2.1.2"
 
 android {
     namespace = "com.reversebeat"
@@ -28,7 +28,7 @@ android {
         applicationId = "com.reversebeat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
+        versionCode = 23
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -40,7 +40,7 @@ android {
             vcsInfo.include = false
         }
         release {
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }

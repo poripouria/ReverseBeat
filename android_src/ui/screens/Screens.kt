@@ -483,7 +483,7 @@ fun SongSelectionScreen(
 
                 LaunchedEffect(result.jobId) {
                     manualStartSec = (
-                        if (result.analysisSuccessful || result.backendSuggestionsAvailable) {
+                        if (result.analysisSuccessful || result.suggestionsAvailable) {
                             result.bestClip.startSec
                         } else {
                             0f
@@ -513,7 +513,7 @@ fun SongSelectionScreen(
                         Text(
                             when {
                                 result.analysisSuccessful -> "🤖 تحلیل صدا"
-                                result.backendSuggestionsAvailable -> "🔎 رتبه‌بندی تقریبی"
+                                result.suggestionsAvailable -> "🔎 رتبه‌بندی تقریبی روی گوشی"
                                 else -> "✂️ انتخاب دستی"
                             },
                             color = RbTextPrimary,
@@ -528,7 +528,7 @@ fun SongSelectionScreen(
                         if (!result.analysisSuccessful) {
                             Text(
                                 result.analysisMessage?.takeIf { it.isNotBlank() }
-                                    ?: if (result.backendSuggestionsAvailable) {
+                                    ?: if (result.suggestionsAvailable) {
                                         "پیشنهادهای آزمایشی کالیبره نشده‌اند؛ پیش از شروع دستی تأیید کنید."
                                     } else {
                                         "تشخیص قابل‌اعتماد وکال انجام نشد؛ یک بخش شش‌ثانیه‌ای را دستی انتخاب کنید."
@@ -539,12 +539,12 @@ fun SongSelectionScreen(
                             Spacer(Modifier.height(8.dp))
                         }
 
-                        if (result.analysisSuccessful || result.backendSuggestionsAvailable) {
+                        if (result.analysisSuccessful || result.suggestionsAvailable) {
                             Text(
                                 if (result.analysisSuccessful) {
                                     "بهترین بخش وکال:"
                                 } else {
-                                    "پیشنهاد آزمایشی وکال:"
+                                    "پیشنهادهای تقریبی:"
                                 },
                                 color = RbTextMuted,
                                 fontSize = 12.sp,

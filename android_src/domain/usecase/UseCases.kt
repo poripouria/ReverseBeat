@@ -13,9 +13,7 @@ import javax.inject.Inject
 class AnalyzeSongUseCase @Inject constructor(
     private val repo: AudioRepository,
 ) {
-    /**
-     * Runs singing analysis through the configured audio backend.
-     */
+    /** Ranks six-second clip candidates locally; the result requires manual confirmation. */
     suspend operator fun invoke(uri: Uri): AnalysisResult = repo.analyzeSong(uri)
 }
 

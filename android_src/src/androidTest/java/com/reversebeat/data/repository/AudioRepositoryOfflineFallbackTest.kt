@@ -16,14 +16,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.net.ConnectException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 @RunWith(AndroidJUnit4::class)
 class AudioRepositoryOfflineFallbackTest {
     @Test
-    fun connectionRefusalAllowsExplicitManualSelection() = runBlocking {
+    fun songAnalysisUsesOnDeviceSuggestionsWithoutCallingBackend() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val input = File(context.cacheDir, "offline-fallback-test.wav")
         writeSilentWave(input, sampleRate = 44_100, channels = 1, durationSeconds = 8)
@@ -33,10 +32,11 @@ class AudioRepositoryOfflineFallbackTest {
                 .analyzeSong(Uri.fromFile(input))
 
             assertFalse(result.analysisSuccessful)
-            assertFalse(result.backendSuggestionsAvailable)
+            assertTrue(result.suggestionsAvailable)
             assertEquals(8f, result.songDuration, 0.05f)
             assertEquals(6f, result.bestClip.durationSec, 0f)
-            assertTrue(result.analysisMessage.orEmpty().contains("backend is unreachable"))
+            assertEquals("local", result.jobId)
+            assertTrue(result.analysisMessage.orEmpty().contains("تقریبی"))
         } finally {
             input.delete()
         }
@@ -67,9 +67,8 @@ class AudioRepositoryOfflineFallbackTest {
 }
 
 private object UnreachableAudioApiService : AudioApiService {
-    override suspend fun analyzeSong(file: MultipartBody.Part): AnalysisResponse {
-        throw ConnectException("Connection refused")
-    }
+    override suspend fun analyzeSong(file: MultipartBody.Part): AnalysisResponse =
+        error("Offline song analysis must not call the backend")
 
     override suspend fun clipAndReverse(
         file: MultipartBody.Part,

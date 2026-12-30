@@ -258,6 +258,10 @@ object LocalAudioProcessor {
             bestClip = best,
             alternatives = ranked.drop(1).take(4).map(::toClip),
             analysisSuccessful = false,
+            suggestionsAvailable = true,
+            analysisMessage =
+                "پیشنهادهای روی گوشی تقریبی هستند و تشخیص قابل‌اعتماد وکال نیستند؛ " +
+                    "پیش‌نمایش کنید یا بخش را دستی انتخاب کنید.",
         )
     }
 

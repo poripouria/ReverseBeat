@@ -18,7 +18,6 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import java.io.FileOutputStream
-import java.net.ConnectException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,24 +31,11 @@ class AudioRepository @Inject constructor(
     private val cacheDir: File
         get() = File(context.cacheDir, "reverse_beat").also { it.mkdirs() }
 
-    // ── Analyze song through the backend ──────────────────────────────────────
+    // ── Analyze song locally ──────────────────────────────────────────────────
     suspend fun analyzeSong(uri: Uri): AnalysisResult = withContext(Dispatchers.IO) {
         val inputFile = copyUriToTempFile(uri)
         try {
-            val response = try {
-                api.analyzeSong(buildFilePart(inputFile, "file"))
-            } catch (_: ConnectException) {
-                return@withContext LocalAudioProcessor.fallbackAnalysis(inputFile).copy(
-                    analysisMessage =
-                        "Analysis backend is unreachable. Select a six-second clip manually.",
-                )
-            }
-            if (response.best_clip == null) {
-                return@withContext LocalAudioProcessor.fallbackAnalysis(inputFile).copy(
-                    analysisMessage = response.message,
-                )
-            }
-            response.toDomain()
+            LocalAudioProcessor.analyzeSong(inputFile)
         } finally {
             inputFile.delete()
         }
@@ -190,7 +176,7 @@ private fun com.reversebeat.data.remote.AnalysisResponse.toDomain(): AnalysisRes
         bestClip = clip.toDomain(),
         alternatives = alternatives.map { it.toDomain() },
         analysisSuccessful = analysis_successful,
-        backendSuggestionsAvailable = true,
+        suggestionsAvailable = true,
         analysisMessage = message,
     )
 }

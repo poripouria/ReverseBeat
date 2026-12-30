@@ -8,8 +8,9 @@ This game was inspired by ["Barax va Sarotah" (برعکس و سر و ته)](http
 
 ## Release
 
-- Version: 2.1.0
-- Local installable APK: `ReverseBeat2.1.0-debug.apk` (debug-signed, not a production release)
+- Version: 2.1.2
+- Local installable APK: `release/ReverseBeat-v2.1.2.apk` (signed with the local Android debug key;
+  for sideload testing, not a production release)
 
 ## Download
 
@@ -18,7 +19,7 @@ Download the APK from the GitHub Releases page and install it on your Android de
 ## Install
 
 1. Download the APK from the official GitHub Releases page, or use the local debug build
-   `ReverseBeat2.1.0-debug.apk` for testing.
+   `release/ReverseBeat-v2.1.2.apk` for testing.
 2. Open the file.
 3. If prompted, allow installation from unknown sources.
 4. Finish the installation and launch the game.
@@ -28,3 +29,4 @@ Download the APK from the GitHub Releases page and install it on your Android de
 - This release is intended for Android devices.
 - If your browser warns about APK files, keep the download only if you trust the release source.
 - Game audio clips are six seconds; vocal separation and backend setup are documented in [backend/README.md](./backend/README.md).
+- Song suggestions are generated locally using an uncalibrated heuristic and require manual review.

@@ -9,16 +9,18 @@ python -m venv .venv
 
 ## Android emulator
 
-The Android debug app sends song analysis to `POST /analyze`; clip preview and reversal stay
-on-device. When the backend runs on the development host, forward its port to the emulator:
+The Android 2.1.2 app analyzes songs locally with an uncalibrated on-device heuristic; clip
+preview and reversal also stay on-device. The backend's `POST /analyze` endpoint remains
+available for backend clients, but the Android app does not require a running backend. When
+running backend clients from the Android emulator, forward its port to the development host:
 
 ```powershell
 adb reverse tcp:8765 tcp:8765
 .\.venv\Scripts\python.exe main.py
 ```
 
-If the backend cannot be reached, Android keeps manual six-second clip selection available
-and clearly reports that automated analysis was unavailable.
+Backend clients that cannot reach the server should provide their own fallback; the Android
+app's local analysis and manual six-second clip selection do not depend on backend availability.
 
 Without both `ELEMUSIC_MODEL_DIR` and a verified `SCNET_MODEL_PATH`, `/analyze` uses the
 uncalibrated heuristic path. Model-backed suggestions remain uncalibrated and require manual
