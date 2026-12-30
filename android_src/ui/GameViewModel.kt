@@ -13,6 +13,7 @@ import com.reversebeat.domain.model.*
 import com.reversebeat.domain.usecase.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -88,6 +89,7 @@ class GameViewModel @Inject constructor(
     private var countdownJob: Job? = null
     private var guessTimerJob: Job? = null
     private var analysisJob: Job? = null
+    private var roundPreparationJob: Job? = null
 
     private val autoConfidenceThreshold = 0.95f
     init {
@@ -103,6 +105,7 @@ class GameViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────────
 
     fun addPlayer(name: String) {
+        if (!_gameSession.value.isSetupEditable) return
         val trimmed = name.trim()
         val finalName = if (trimmed.isNotEmpty()) trimmed else "Player${nextDefaultPlayerNumber()}"
         val newPlayer = Player(
@@ -114,10 +117,12 @@ class GameViewModel @Inject constructor(
     }
 
     fun removePlayer(playerId: String) {
+        if (!_gameSession.value.isSetupEditable) return
         _players.value = _players.value.filter { it.id != playerId }
     }
 
     fun renamePlayer(playerId: String, newName: String) {
+        if (!_gameSession.value.isSetupEditable) return
         val trimmed = newName.trim()
         if (trimmed.isBlank()) return
         _players.value = _players.value.map { player ->
@@ -126,10 +131,12 @@ class GameViewModel @Inject constructor(
     }
 
     fun setJudge(playerId: String) {
+        if (!_gameSession.value.isSetupEditable) return
         _judgeId.value = playerId
     }
 
     fun autoAssignTeams(): Boolean {
+        if (!_gameSession.value.isSetupEditable) return false
         val allPlayers = _players.value
         val judge = _judgeId.value
 
@@ -160,11 +167,48 @@ class GameViewModel @Inject constructor(
         return true
     }
 
+    fun beginPlayerRegistration() {
+        if (_gameSession.value.phase is GamePhase.Setup) {
+            advancePhase(GamePhase.PlayerRegistration)
+        }
+    }
+
+    fun openSongSelection() {
+        val session = _gameSession.value
+        if (
+            session.phase is GamePhase.PlayerRegistration &&
+            session.isSetupEditable &&
+            session.teams.isNotEmpty()
+        ) {
+            advancePhase(GamePhase.SongSelection)
+        }
+    }
+
+    fun returnToPlayerRegistration() {
+        val session = _gameSession.value
+        if (session.isSetupEditable && session.phase is GamePhase.SongSelection) {
+            analysisJob?.cancel()
+            _selectedSong.value = null
+            _selectedClip.value = null
+            _analysisState.value = UiState.Idle
+            _manualSelection.value = false
+            advancePhase(GamePhase.PlayerRegistration)
+        }
+    }
+
+    fun returnToSetup() {
+        val session = _gameSession.value
+        if (session.isSetupEditable && session.phase is GamePhase.PlayerRegistration) {
+            advancePhase(GamePhase.Setup)
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // SONG SELECTION & ANALYSIS
     // ─────────────────────────────────────────────────────────────────────────
 
     fun onSongSelected(song: SongFile) {
+        if (_gameSession.value.phase !is GamePhase.SongSelection) return
         _selectedSong.value = song
         _selectedClip.value = null
         _analysisState.value = UiState.Idle
@@ -226,17 +270,21 @@ class GameViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────────
 
     fun startRound() {
-        if (_processingState.value is UiState.Loading) return
+        val session = _gameSession.value
+        if (
+            session.phase !is GamePhase.SongSelection ||
+            session.teams.isEmpty() ||
+            _processingState.value is UiState.Loading
+        ) return
         stopPlayback()
         val song = _selectedSong.value ?: return
         val clip = _selectedClip.value ?: return
-        val session = _gameSession.value
         val team = session.currentTeam
         _manualSelection.value = false
 
-        // Prepare the reversed clip
-        viewModelScope.launch {
-            _processingState.value = UiState.Loading
+        _processingState.value = UiState.Loading
+        advancePhase(GamePhase.Processing)
+        roundPreparationJob = viewModelScope.launch {
             try {
                 val (startSec, durationSec) = toPlaybackWindow(clip)
                 val reversedPath = clipAndReverseUseCase(
@@ -255,8 +303,11 @@ class GameViewModel @Inject constructor(
                 updateCurrentRound(round)
                 _processingState.value = UiState.Success(reversedPath)
                 advancePhase(GamePhase.PlayForPlayer1(team, round.roundNumber))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _processingState.value = UiState.Error(e.message ?: "Processing failed")
+                advancePhase(GamePhase.SongSelection)
             }
         }
     }
@@ -323,6 +374,25 @@ class GameViewModel @Inject constructor(
 
     fun stopPlayback() = audioPlayerManager.stop()
 
+    fun enterRecordingPhase() {
+        val session = _gameSession.value
+        val round = session.currentRound ?: return
+        if (session.phase !is GamePhase.PlayForPlayer1) return
+        advancePhase(GamePhase.RecordPlayer1(round.team, round.roundNumber))
+    }
+
+    fun enterGuessPhase() {
+        val session = _gameSession.value
+        val round = session.currentRound ?: return
+        if (
+            session.phase !is GamePhase.RecordPlayer1 ||
+            !audioRecorderManager.state.value.isComplete ||
+            _processingState.value !is UiState.Success
+        ) return
+        advancePhase(GamePhase.Player2Guess(round.team, round.roundNumber))
+        startGuessTimer()
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // RECORDING
     // ─────────────────────────────────────────────────────────────────────────
@@ -373,7 +443,7 @@ class GameViewModel @Inject constructor(
     // GUESS PHASE
     // ─────────────────────────────────────────────────────────────────────────
 
-    fun startGuessTimer() {
+    private fun startGuessTimer() {
         guessTimerJob?.cancel()
         _guessTimer.value = 30
         guessTimerJob = viewModelScope.launch {
@@ -385,6 +455,7 @@ class GameViewModel @Inject constructor(
     }
 
     fun submitGuess(songName: String, artistName: String) {
+        if (_gameSession.value.phase !is GamePhase.Player2Guess) return
         guessTimerJob?.cancel()
         val updated = _gameSession.value.currentRound?.copy(
             player2Answer = songName,
@@ -403,6 +474,7 @@ class GameViewModel @Inject constructor(
 
     fun awardScore(teamId: Int, delta: Int) {
         val session = _gameSession.value
+        if (session.phase !is GamePhase.Scoring) return
         val round = session.currentRound ?: return
         if (round.team.id != teamId) return
 
@@ -412,22 +484,36 @@ class GameViewModel @Inject constructor(
 
     fun confirmRoundScore() {
         val session = _gameSession.value
-        val updated = session.currentRound?.copy(completed = true) ?: return
+        if (session.phase !is GamePhase.Scoring) return
+        val round = session.currentRound ?: return
+        if (round.completed) return
+        val updated = round.copy(completed = true)
         updateCurrentRound(updated)
         advanceToNextTeam()
     }
 
     fun endGame() {
         val session = _gameSession.value
-        val updated = session.currentRound?.copy(completed = true)
-        if (updated != null) updateCurrentRound(updated)
-        stopPlayback()
+        if (!session.hasStartedGameplay || session.phase is GamePhase.GameOver) return
+        if (session.phase is GamePhase.Scoring) {
+            session.currentRound?.takeUnless { it.completed }?.let {
+                updateCurrentRound(it.copy(completed = true))
+            }
+        }
+        resetRoundUiState()
         advancePhase(GamePhase.GameOver)
     }
 
     fun requestManualSelection() {
+        if (_gameSession.value.phase !is GamePhase.PlayForPlayer1) return
         _manualSelection.value = true
         advancePhase(GamePhase.SongSelection)
+    }
+
+    fun continueAfterTeamTransition() {
+        if (_gameSession.value.phase is GamePhase.BetweenRounds) {
+            advancePhase(GamePhase.SongSelection)
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -444,13 +530,13 @@ class GameViewModel @Inject constructor(
             return
         }
 
+        val nextTeam = session.teams[nextTeamIndex]
         _gameSession.value = session.copy(
             currentTeamIndex = nextTeamIndex,
             currentRoundIndex = session.currentRoundIndex + 1,
+            phase = GamePhase.BetweenRounds(nextTeam),
         )
         resetRoundUiState()
-        // Back to song selection for next team
-        advancePhase(GamePhase.SongSelection)
     }
 
     private fun advancePhase(phase: GamePhase) {
@@ -496,6 +582,7 @@ class GameViewModel @Inject constructor(
 
     private fun resetRoundUiState() {
         analysisJob?.cancel()
+        roundPreparationJob?.cancel()
         countdownJob?.cancel()
         guessTimerJob?.cancel()
         _countdown.value = 0

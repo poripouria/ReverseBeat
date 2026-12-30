@@ -152,9 +152,13 @@ fun ScreenHeader(title: String, subtitle: String) {
 }
 
 @Composable
-fun TeamBadge(team: Team, roundNumber: Int? = null) {
+fun TeamBadge(team: Team, roundNumber: Int? = null, totalTurns: Int? = null) {
     val color = TeamColors[team.id] ?: RbAccentPurple
-    val roundLabel = if (roundNumber != null) "راند $roundNumber" else "راند"
+    val roundLabel = when {
+        roundNumber != null && totalTurns != null -> "نوبت $roundNumber از $totalTurns"
+        roundNumber != null -> "راند $roundNumber"
+        else -> "راند"
+    }
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))

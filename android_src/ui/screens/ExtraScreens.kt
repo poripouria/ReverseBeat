@@ -49,7 +49,9 @@ import com.reversebeat.ui.theme.RbTextPrimary
 fun PlayForPlayer1Screen(
     team: Team,
     roundNumber: Int,
-    player1: Player,
+    totalTurns: Int,
+    imitator: Player,
+    guesser: Player,
     playerState: AudioPlayerState,
     onPlay: () -> Unit,
     onStop: () -> Unit,
@@ -65,14 +67,23 @@ fun PlayForPlayer1Screen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team, roundNumber = roundNumber)
+        TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
         Spacer(Modifier.height(10.dp))
         ScreenHeader(
-            title = "🎧 پخش برای ${player1.name}",
-            subtitle = "فقط ${player1.name} این صدا را می‌شنود",
+            title = "🎧 نوبت تقلید: ${imitator.name}",
+            subtitle = "فقط ${imitator.name} این صدا را می‌شنود",
         )
 
         Spacer(Modifier.height(20.dp))
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("نقش‌های این نوبت", color = RbTextMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            Text("تقلید: ${imitator.name}", color = RbTextPrimary, fontSize = 14.sp)
+            Text("حدس: ${guesser.name}", color = RbTextPrimary, fontSize = 14.sp)
+        }
+
+        Spacer(Modifier.height(12.dp))
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("وضعیت پخش", color = RbTextMuted, fontSize = 11.sp)
@@ -128,7 +139,9 @@ fun PlayForPlayer1Screen(
 fun Player2GuessScreen(
     team: Team,
     roundNumber: Int,
-    player2: Player,
+    totalTurns: Int,
+    imitator: Player,
+    guesser: Player,
     guessTimer: Int,
     playerState: AudioPlayerState,
     songAnswer: String,
@@ -146,15 +159,21 @@ fun Player2GuessScreen(
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team, roundNumber = roundNumber)
+        TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
         Spacer(Modifier.height(10.dp))
 
         ScreenHeader(
-            title = "🤔 حدس ${player2.name}",
+            title = "🤔 نوبت حدس: ${guesser.name}",
             subtitle = "زمان باقی‌مانده: ${guessTimer}s",
         )
 
         Spacer(Modifier.height(18.dp))
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("تقلید: ${imitator.name}  ·  حدس: ${guesser.name}", color = RbTextPrimary, fontSize = 14.sp)
+        }
+
+        Spacer(Modifier.height(12.dp))
 
         GlassCard {
             Text("پخش نتیجه", color = RbTextMuted, fontSize = 11.sp)
@@ -247,9 +266,16 @@ fun ScoringScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team, roundNumber = roundNumber)
+        TeamBadge(
+            team = team,
+            roundNumber = roundNumber,
+            totalTurns = session.teams.size * session.totalRoundsPerTeam,
+        )
         Spacer(Modifier.height(10.dp))
-        ScreenHeader(title = "✅ امتیازدهی", subtitle = "امتیاز این راند را تعیین کنید")
+        ScreenHeader(
+            title = "✅ امتیازدهی",
+            subtitle = "تقلید: ${session.currentImitator?.name}  ·  حدس: ${session.currentGuesser?.name}",
+        )
 
         Spacer(Modifier.height(18.dp))
 
@@ -367,6 +393,47 @@ fun ScoringScreen(
 }
 
 @Composable
+fun TeamTurnTransitionScreen(
+    session: GameSession,
+    onContinue: () -> Unit,
+) {
+    val team = session.currentTeam
+    val imitator = checkNotNull(session.currentImitator)
+    val guesser = checkNotNull(session.currentGuesser)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        TeamBadge(
+            team = team,
+            roundNumber = session.currentRoundIndex + 1,
+            totalTurns = session.teams.size * session.totalRoundsPerTeam,
+        )
+        Spacer(Modifier.height(12.dp))
+        ScreenHeader(
+            title = "نوبت تیم ${team.name}",
+            subtitle = "دستگاه را به بازیکنان این تیم بدهید",
+        )
+        Spacer(Modifier.height(20.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("تقلید: ${imitator.name}", color = RbTextPrimary, fontSize = 16.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("حدس: ${guesser.name}", color = RbTextPrimary, fontSize = 16.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton(
+            text = "شروع نوبت تیم ${team.name} ←",
+            onClick = onContinue,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
 fun TutorialScreen(onBack: () -> Unit) {
     Column(
         modifier = Modifier
@@ -385,11 +452,13 @@ fun TutorialScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text("2) تیم‌ها را بسازید و برای هر تیم یک آهنگ انتخاب کنید.", color = RbTextPrimary, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
-            Text("3) ابتدا نسخهٔ ریورس‌شده برای بازیکن ۱ پخش می‌شود.", color = RbTextPrimary, fontSize = 14.sp)
+            Text("3) در هر نوبت، نسخهٔ ریورس‌شده برای بازیکنِ مسئول تقلید پخش می‌شود.", color = RbTextPrimary, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
-            Text("4) بازیکن ۱ همان را با صدا ضبط می‌کند؛ سیستم دوباره ریورس می‌کند.", color = RbTextPrimary, fontSize = 14.sp)
+            Text("4) بازیکنِ مسئول تقلید صدا را ضبط می‌کند؛ سیستم دوباره آن را ریورس می‌کند.", color = RbTextPrimary, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
-            Text("5) بازیکن ۲ آهنگ/آرتیست را حدس می‌زند و سپس امتیازدهی انجام می‌شود.", color = RbTextPrimary, fontSize = 14.sp)
+            Text("5) هم‌تیمی او آهنگ/آرتیست را حدس می‌زند و داور امتیاز می‌دهد.", color = RbTextPrimary, fontSize = 14.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("6) در نوبت بعدی همان تیم، دو بازیکن نقش‌هایشان را جابه‌جا می‌کنند.", color = RbTextPrimary, fontSize = 14.sp)
         }
 
         Spacer(Modifier.height(18.dp))

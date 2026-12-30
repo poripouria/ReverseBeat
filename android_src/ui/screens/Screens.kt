@@ -390,9 +390,13 @@ fun PlayerRegistrationScreen(
 @Composable
 fun SongSelectionScreen(
     team: Team,
+    imitator: Player,
+    guesser: Player,
     roundNumber: Int,
+    totalTurns: Int,
     selectedSong: SongFile?,
     analysisState: UiState<AnalysisResult>,
+    processingState: UiState<String>,
     selectedClip: ClipInfo?,
     manualSelectionEnabled: Boolean,
     onPickSong: () -> Unit,
@@ -413,10 +417,32 @@ fun SongSelectionScreen(
     ) {
         Spacer(Modifier.height(24.dp))
 
-        TeamBadge(team = team, roundNumber = roundNumber)
+        TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
         Spacer(Modifier.height(8.dp))
         ScreenHeader(title = "🎵 انتخاب آهنگ", subtitle = "داور فایل موسیقی را انتخاب می‌کند")
         Spacer(Modifier.height(20.dp))
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("نقش‌های این نوبت", color = RbTextMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            Text("تقلید: ${imitator.name}  ·  حدس: ${guesser.name}", color = RbTextPrimary, fontSize = 14.sp)
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        when (processingState) {
+            UiState.Loading -> {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("در حال آماده‌سازی نوبت...", color = RbTextPrimary, fontSize = 14.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            is UiState.Error -> {
+                ErrorCard(message = processingState.message, onRetry = onStartRound)
+                Spacer(Modifier.height(12.dp))
+            }
+            else -> Unit
+        }
 
         // ── File picker card ───────────────────────────────────
         GlassCard(
@@ -695,7 +721,7 @@ fun SongSelectionScreen(
             PrimaryButton(
                 text = "شروع راند ←",
                 onClick = onStartRound,
-                enabled = selectedClip != null,
+                enabled = selectedClip != null && processingState !is UiState.Loading,
             )
         }
 
@@ -711,7 +737,9 @@ fun SongSelectionScreen(
 fun RecordingScreen(
     team: Team,
     roundNumber: Int,
+    totalTurns: Int,
     player: Player,
+    guesser: Player,
     countdown: Int,
     recordingState: RecordingState,
     processingState: UiState<String>,
@@ -727,11 +755,11 @@ fun RecordingScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team, roundNumber = roundNumber)
+        TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
         Spacer(Modifier.height(8.dp))
         ScreenHeader(
             title = "🎙 ضبط صدای ${player.name}",
-            subtitle = "همان صدا را دقیقاً تقلید کن",
+            subtitle = "تقلید کن؛ سپس ${guesser.name} حدس می‌زند",
         )
 
         Spacer(Modifier.height(32.dp))

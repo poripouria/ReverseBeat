@@ -107,10 +107,36 @@ data class GameSession(
 ) {
     val currentTeam: Team get() = teams[currentTeamIndex]
     val currentRound: Round? get() = rounds.getOrNull(currentRoundIndex)
+    val hasStartedGameplay: Boolean
+        get() = rounds.isNotEmpty() || phase is GamePhase.Processing ||
+            phase is GamePhase.PlayForPlayer1 ||
+            phase is GamePhase.RecordPlayer1 || phase is GamePhase.Processing2 ||
+            phase is GamePhase.Player2Guess || phase is GamePhase.Scoring ||
+            phase is GamePhase.BetweenRounds || phase is GamePhase.GameOver
+    val isSetupEditable: Boolean
+        get() = !hasStartedGameplay &&
+            (phase is GamePhase.Setup || phase is GamePhase.PlayerRegistration ||
+                phase is GamePhase.SongSelection)
+    val currentImitator: Player?
+        get() = teams.getOrNull(currentTeamIndex)?.let(::imitatorFor)
+    val currentGuesser: Player?
+        get() = teams.getOrNull(currentTeamIndex)?.let(::guesserFor)
     val isGameOver: Boolean
         get() = teams.all { team ->
             rounds.count { it.team.id == team.id && it.completed } >= totalRoundsPerTeam
         }
+
+    fun imitatorFor(team: Team): Player? {
+        if (team.players.size != 2) return null
+        val completedTurns = rounds.count { it.team.id == team.id && it.completed }
+        return team.players[completedTurns % 2]
+    }
+
+    fun guesserFor(team: Team): Player? {
+        if (team.players.size != 2) return null
+        val completedTurns = rounds.count { it.team.id == team.id && it.completed }
+        return team.players[(completedTurns + 1) % 2]
+    }
 
     fun rankedTeams(): List<Pair<Team, Int>> =
         teams.map { team ->
