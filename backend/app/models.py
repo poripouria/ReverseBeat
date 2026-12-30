@@ -29,6 +29,24 @@ class ClipInfo(BaseModel):
         allow_inf_nan=False,
         description="Mean vocal band RMS energy",
     )
+    singing_score: Optional[float] = Field(
+        None,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Uncalibrated singing-model score; not a confidence probability",
+    )
+    quality_score: Optional[float] = Field(
+        None,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Uncalibrated candidate-ranking score; not a confidence probability",
+    )
+    quality_score_kind: Optional[str] = Field(
+        None,
+        description="Interpretation of quality_score when supplied",
+    )
 
     @model_validator(mode="after")
     def validate_boundaries(self):

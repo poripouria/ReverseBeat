@@ -8,7 +8,7 @@ from pathlib import Path
 
 import soundfile as sf
 import uvicorn
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -16,6 +16,13 @@ from starlette.background import BackgroundTask
 
 from app.audio_engine import AudioDecodeError, AudioEngine, ClipBoundaryError
 from app.models import AnalysisResult, HealthResponse
+from app.segment_selector import CandidateSelectionError
+from app.singing_detector import (
+    SingingDetectionError,
+    SingingDetector,
+    SingingModelIntegrityError,
+    SingingModelUnavailableError,
+)
 from app.vocal_separator import (
     SeparationCancelledError,
     SeparationError,
@@ -44,8 +51,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-engine = AudioEngine()
 vocal_separator = VocalSeparator()
+singing_detector = SingingDetector.from_environment()
+engine = AudioEngine(
+    singing_detector=singing_detector,
+    vocal_separator=vocal_separator,
+)
 
 
 def _cleanup_files(*paths: Path) -> None:
@@ -101,7 +112,10 @@ async def health_check() -> HealthResponse:
 
 
 @app.post("/analyze", response_model=AnalysisResult)
-async def analyze_song(file: UploadFile = File(...)) -> AnalysisResult:
+async def analyze_song(
+    file: UploadFile = File(...),
+    candidate_index: int = Query(default=0, ge=0),
+) -> AnalysisResult:
     job_id = uuid.uuid4().hex[:8]
     input_path = _input_path(file, job_id, "input")
     try:
@@ -110,11 +124,27 @@ async def analyze_song(file: UploadFile = File(...)) -> AnalysisResult:
             engine.analyze_and_find_best_clip,
             str(input_path),
             job_id,
+            candidate_index,
         )
     except HTTPException:
         raise
     except AudioDecodeError as exc:
         raise HTTPException(422, str(exc)) from exc
+    except CandidateSelectionError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (
+        SingingModelUnavailableError,
+        SingingModelIntegrityError,
+        VocalModelUnavailableError,
+        VocalModelIntegrityError,
+    ) as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except SingingDetectionError as exc:
+        logger.exception("Singing analysis failed for job %s", job_id)
+        raise HTTPException(500, "Singing analysis failed") from exc
+    except SeparationError as exc:
+        logger.exception("Vocal separation failed during analysis for job %s", job_id)
+        raise HTTPException(500, str(exc)) from exc
     except Exception as exc:
         logger.exception("Audio analysis failed for job %s", job_id)
         raise HTTPException(500, "Audio analysis failed") from exc

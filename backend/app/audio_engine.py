@@ -11,7 +11,17 @@ import numpy as np
 import soundfile as sf
 from scipy.signal import butter, resample_poly, sosfilt
 
+from app.candidate_scorer import SegmentCandidate
+from app.detection_config import DetectionConfig
 from app.models import AnalysisResult, ClipInfo
+from app.segment_selector import CandidateSelectionError, SegmentSelector
+from app.singing_detector import (
+    SingingDetectionError,
+    SingingDetector,
+    SingingModelIntegrityError,
+    SingingModelUnavailableError,
+    VocalDetectionResult,
+)
 
 
 class AudioDecodeError(ValueError):
@@ -98,6 +108,16 @@ class VocalWindow:
     zcr: float
 
 
+@dataclass(frozen=True)
+class SmartAudioAnalysis:
+    mix: np.ndarray
+    sample_rate: int
+    duration_sec: float
+    vocal_stem: np.ndarray
+    instrumental_stem: Optional[np.ndarray]
+    detection: VocalDetectionResult
+
+
 class AudioEngine:
     CLIP_DURATION = 6.0
     MIN_SKIP_INTRO = 15.0
@@ -110,7 +130,34 @@ class AudioEngine:
     VOCAL_ENERGY_RATIO = 0.35
     MIN_RMS_PERCENTILE = 40
 
-    def analyze_and_find_best_clip(self, audio_path: str, job_id: str) -> AnalysisResult:
+    def __init__(
+        self,
+        singing_detector: SingingDetector | None = None,
+        vocal_separator=None,
+        detection_config: DetectionConfig | None = None,
+    ) -> None:
+        self.singing_detector = singing_detector
+        self.vocal_separator = vocal_separator
+        self.detection_config = detection_config or DetectionConfig()
+        self.segment_selector = SegmentSelector(self.detection_config)
+
+    def analyze_and_find_best_clip(
+        self,
+        audio_path: str,
+        job_id: str,
+        candidate_index: int = 0,
+    ) -> AnalysisResult:
+        if self.singing_detector is not None and self.vocal_separator is not None:
+            return self._analyze_with_singing_detector(
+                audio_path,
+                job_id,
+                candidate_index,
+            )
+        if candidate_index != 0:
+            raise CandidateSelectionError(
+                "Alternative selection requires the singing detector to be configured"
+            )
+
         y, sr = self._load_audio(audio_path)
         duration = y.size / sr
         if duration < self.CLIP_DURATION:
@@ -150,6 +197,97 @@ class AudioEngine:
             alternatives=[as_clip(window) for window in windows[1:4]],
             analysis_successful=False,
             message="Heuristic ranking is not calibrated; manual selection is required.",
+        )
+
+    def analyze_vocal_segments(self, audio_path: str) -> SmartAudioAnalysis:
+        """Run separation and model detection once, returning timestamped activity."""
+        if self.singing_detector is None or self.vocal_separator is None:
+            raise SingingModelUnavailableError(
+                "Configure ELEMUSIC_MODEL_DIR and SCNET_MODEL_PATH to run singing analysis"
+            )
+
+        from app.vocal_separator import SeparationConfig
+
+        mix, sample_rate = load_audio_file(audio_path, mono=False)
+        separation = self.vocal_separator.separate(
+            audio_path,
+            SeparationConfig(include_instrumental=True),
+        )
+        if separation.sample_rate != sample_rate:
+            raise SingingDetectionError(
+                "Separated vocal stem sample rate does not match the original audio"
+            )
+        if separation.vocals.shape[-1] != mix.shape[-1]:
+            raise SingingDetectionError(
+                "Separated vocal stem duration does not match the original audio"
+            )
+        detection = self.singing_detector.detect(mix, separation.vocals, sample_rate)
+        return SmartAudioAnalysis(
+            mix=mix,
+            sample_rate=sample_rate,
+            duration_sec=mix.shape[-1] / sample_rate,
+            vocal_stem=separation.vocals,
+            instrumental_stem=separation.instrumental,
+            detection=detection,
+        )
+
+    def _analyze_with_singing_detector(
+        self,
+        audio_path: str,
+        job_id: str,
+        candidate_index: int,
+    ) -> AnalysisResult:
+        analysis = self.analyze_vocal_segments(audio_path)
+        duration = analysis.duration_sec
+        if duration < self.CLIP_DURATION:
+            return AnalysisResult(
+                job_id=job_id,
+                song_duration=round(duration, 2),
+                best_clip=None,
+                alternatives=[],
+                analysis_successful=False,
+                message="Audio is shorter than the required six-second clip.",
+            )
+
+        selection = self.segment_selector.select(
+            analysis.detection,
+            analysis.vocal_stem,
+            analysis.sample_rate,
+            instrumental_stem=analysis.instrumental_stem,
+            candidate_index=candidate_index,
+        )
+        if selection.selected is None:
+            return AnalysisResult(
+                job_id=job_id,
+                song_duration=round(duration, 2),
+                best_clip=None,
+                alternatives=[],
+                analysis_successful=False,
+                message="No vocal candidate met the configured quality requirements.",
+            )
+
+        def as_clip(candidate: SegmentCandidate) -> ClipInfo:
+            return ClipInfo(
+                start_sec=candidate.clip_start_sec,
+                end_sec=candidate.clip_end_sec,
+                duration=candidate.duration_sec,
+                confidence=0.0,
+                vocal_energy=candidate.vocal_rms,
+                singing_score=candidate.singing_score,
+                quality_score=candidate.quality_score,
+                quality_score_kind="uncalibrated_heuristic_rank",
+            )
+
+        return AnalysisResult(
+            job_id=job_id,
+            song_duration=round(duration, 2),
+            best_clip=as_clip(selection.selected),
+            alternatives=[as_clip(candidate) for candidate in selection.alternatives],
+            analysis_successful=False,
+            message=(
+                "A singing candidate was selected, but model scores are uncalibrated; "
+                "manual confirmation is required."
+            ),
         )
 
     def clip_and_reverse(

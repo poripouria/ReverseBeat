@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "split_policy", "tracks"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "split_policy": {"type": "string"},
+    "required_language_examples": {
+      "type": "array",
+      "items": {"enum": ["fa", "en"]}
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "track_id",
+          "audio_file",
+          "language",
+          "split",
+          "duration_sec",
+          "vocal_regions",
+          "vocal_onsets_sec"
+        ],
+        "properties": {
+          "track_id": {"type": "string", "minLength": 1},
+          "audio_file": {"type": "string", "minLength": 1},
+          "language": {"enum": ["fa", "en", "und"]},
+          "split": {"enum": ["validation", "test"]},
+          "duration_sec": {"type": "number", "exclusiveMinimum": 0},
+          "vocal_regions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["start_sec", "end_sec"],
+              "properties": {
+                "start_sec": {"type": "number", "minimum": 0},
+                "end_sec": {"type": "number", "exclusiveMinimum": 0}
+              },
+              "additionalProperties": false
+            }
+          },
+          "vocal_onsets_sec": {
+            "type": "array",
+            "items": {"type": "number", "minimum": 0}
+          },
+          "expected_clip_onset_sec": {"type": "number", "minimum": 0},
+          "style": {"type": "string"},
+          "notes": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "split_policy": "Assign complete songs to validation or test; never split windows from one song across splits.",
+  "required_language_examples": ["fa", "en"],
+  "tracks": []
+}

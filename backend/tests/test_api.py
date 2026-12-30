@@ -78,6 +78,17 @@ def test_upload_validation_and_invalid_audio_errors():
     assert empty.status_code == 422
 
 
+def test_analyze_rejects_unavailable_alternative_index():
+    response = client.post(
+        "/analyze",
+        params={"candidate_index": 1},
+        files={"file": ("song.wav", _wav_bytes(), "audio/wav")},
+    )
+
+    assert response.status_code == 422
+    assert "requires the singing detector" in response.json()["detail"]
+
+
 def test_separation_endpoint_returns_service_unavailable_without_model(
     tmp_path,
     monkeypatch,

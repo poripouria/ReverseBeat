@@ -185,4 +185,7 @@ private fun ClipDto.toDomain() = ClipInfo(
     durationSec = duration,
     confidence = confidence,
     vocalEnergy = vocal_energy,
+    singingScore = singing_score,
+    qualityScore = quality_score,
+    qualityScoreKind = quality_score_kind,
 )

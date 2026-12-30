@@ -50,6 +50,9 @@ data class ClipInfo(
     val durationSec: Float = 6f,
     val confidence: Float,
     val vocalEnergy: Float,
+    val singingScore: Float? = null,
+    val qualityScore: Float? = null,
+    val qualityScoreKind: String? = null,
 ) {
     val timestampLabel: String
         get() {

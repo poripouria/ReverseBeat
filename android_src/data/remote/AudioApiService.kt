@@ -50,6 +50,9 @@ data class ClipDto(
     val duration: Float = 6f,
     val confidence: Float,
     val vocal_energy: Float,
+    val singing_score: Float? = null,
+    val quality_score: Float? = null,
+    val quality_score_kind: String? = null,
 )
 
 data class HealthResponse(
