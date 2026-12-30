@@ -1,7 +1,11 @@
 # Audio backend
 
-Install the backend and test dependencies with `python -m pip install -r requirements-dev.txt`.
-Run the API from this directory with `python main.py`.
+Create the backend environment and install its dependencies from this directory:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
 
 ## Android emulator
 
@@ -10,8 +14,11 @@ on-device. When the backend runs on the development host, forward its port to th
 
 ```powershell
 adb reverse tcp:8765 tcp:8765
-python main.py
+.\.venv\Scripts\python.exe main.py
 ```
+
+If the backend cannot be reached, Android keeps manual six-second clip selection available
+and clearly reports that automated analysis was unavailable.
 
 Without both `ELEMUSIC_MODEL_DIR` and a verified `SCNET_MODEL_PATH`, `/analyze` uses the
 uncalibrated heuristic path. Model-backed suggestions remain uncalibrated and require manual

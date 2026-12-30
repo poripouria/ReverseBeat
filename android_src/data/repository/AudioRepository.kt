@@ -18,6 +18,7 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import java.io.FileOutputStream
+import java.net.ConnectException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -35,7 +36,14 @@ class AudioRepository @Inject constructor(
     suspend fun analyzeSong(uri: Uri): AnalysisResult = withContext(Dispatchers.IO) {
         val inputFile = copyUriToTempFile(uri)
         try {
-            val response = api.analyzeSong(buildFilePart(inputFile, "file"))
+            val response = try {
+                api.analyzeSong(buildFilePart(inputFile, "file"))
+            } catch (_: ConnectException) {
+                return@withContext LocalAudioProcessor.fallbackAnalysis(inputFile).copy(
+                    analysisMessage =
+                        "Analysis backend is unreachable. Select a six-second clip manually.",
+                )
+            }
             if (response.best_clip == null) {
                 return@withContext LocalAudioProcessor.fallbackAnalysis(inputFile).copy(
                     analysisMessage = response.message,

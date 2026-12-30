@@ -511,7 +511,11 @@ fun SongSelectionScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (result.analysisSuccessful) "🤖 تحلیل صدا" else "🔎 رتبه‌بندی تقریبی",
+                            when {
+                                result.analysisSuccessful -> "🤖 تحلیل صدا"
+                                result.backendSuggestionsAvailable -> "🔎 رتبه‌بندی تقریبی"
+                                else -> "✂️ انتخاب دستی"
+                            },
                             color = RbTextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -535,38 +539,39 @@ fun SongSelectionScreen(
                             Spacer(Modifier.height(8.dp))
                         }
 
-                        Text(
-                            when {
-                                result.analysisSuccessful -> "بهترین بخش وکال:"
-                                result.backendSuggestionsAvailable -> "پیشنهاد آزمایشی وکال:"
-                                else -> "بخش تقریبی:"
-                            },
-                            color = RbTextMuted,
-                            fontSize = 12.sp,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        AlternativeClipRow(
-                            clip = result.bestClip,
-                            isSelected = selectedClip == result.bestClip,
-                            displayLabel = "${fmt(result.bestClip.startSec)} – ${fmt(result.bestClip.endSec)}",
-                            onPreview = { onPreviewClip(result.bestClip) },
-                            onSelect = { onSelectClip(result.bestClip) },
-                        )
-
-                        // Alternatives
-                        if (result.alternatives.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            Text("گزینه‌های دیگر:", color = RbTextMuted, fontSize = 12.sp)
+                        if (result.analysisSuccessful || result.backendSuggestionsAvailable) {
+                            Text(
+                                if (result.analysisSuccessful) {
+                                    "بهترین بخش وکال:"
+                                } else {
+                                    "پیشنهاد آزمایشی وکال:"
+                                },
+                                color = RbTextMuted,
+                                fontSize = 12.sp,
+                            )
                             Spacer(Modifier.height(6.dp))
-                            result.alternatives.forEach { alt ->
-                                AlternativeClipRow(
-                                    clip = alt,
-                                    isSelected = alt == selectedClip,
-                                    displayLabel = "${fmt(alt.startSec)} – ${fmt(alt.endSec)}",
-                                    onPreview = { onPreviewClip(alt) },
-                                    onSelect = { onSelectClip(alt) },
-                                )
-                                Spacer(Modifier.height(8.dp))
+                            AlternativeClipRow(
+                                clip = result.bestClip,
+                                isSelected = selectedClip == result.bestClip,
+                                displayLabel = "${fmt(result.bestClip.startSec)} – ${fmt(result.bestClip.endSec)}",
+                                onPreview = { onPreviewClip(result.bestClip) },
+                                onSelect = { onSelectClip(result.bestClip) },
+                            )
+
+                            if (result.alternatives.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                Text("گزینه‌های دیگر:", color = RbTextMuted, fontSize = 12.sp)
+                                Spacer(Modifier.height(6.dp))
+                                result.alternatives.forEach { alt ->
+                                    AlternativeClipRow(
+                                        clip = alt,
+                                        isSelected = alt == selectedClip,
+                                        displayLabel = "${fmt(alt.startSec)} – ${fmt(alt.endSec)}",
+                                        onPreview = { onPreviewClip(alt) },
+                                        onSelect = { onSelectClip(alt) },
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                }
                             }
                         }
 
