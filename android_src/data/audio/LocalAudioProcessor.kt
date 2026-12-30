@@ -10,6 +10,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.AudioFormat
 import android.util.Log
+import com.reversebeat.BuildConfig
 import com.reversebeat.domain.model.AnalysisResult
 import com.reversebeat.domain.model.ClipInfo
 import java.io.File
@@ -33,10 +34,13 @@ object LocalAudioProcessor {
         val energy: Float,
     )
 
-    private data class PcmData(
+    internal data class PcmData(
         val pcm: ShortArray,
         val sampleRate: Int,
         val channels: Int,
+        val mappedFrameCount: Int,
+        val firstMappedFrame: Int?,
+        val lastMappedFrame: Int?,
     )
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -269,7 +273,7 @@ object LocalAudioProcessor {
 
     // ── Decode via MediaCodec ─────────────────────────────────────────────────
 
-    private fun decodeToPcm(
+    internal fun decodeToPcm(
         file: File,
         startSec: Float,
         maxDurationSec: Float,
@@ -319,23 +323,34 @@ object LocalAudioProcessor {
             }
 
             extractor.selectTrack(trackIndex)
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-            val seekSampleTimeUs = extractor.sampleTime
-            require(seekSampleTimeUs >= 0L) { "No audio samples at the requested start time" }
+            var seekTargetUs = startUs
+            var seekSampleTimeUs: Long
+            val seekMode = if (mime == "audio/mpeg") {
+                MediaExtractor.SEEK_TO_PREVIOUS_SYNC
+            } else {
+                MediaExtractor.SEEK_TO_CLOSEST_SYNC
+            }
+            do {
+                extractor.seekTo(seekTargetUs, seekMode)
+                seekSampleTimeUs = extractor.sampleTime
+                require(seekSampleTimeUs >= 0L) {
+                    "No audio samples at the requested start time"
+                }
+                if (mime != "audio/mpeg" || seekSampleTimeUs <= startUs || seekTargetUs == 0L) {
+                    break
+                }
+                val earlierTargetUs =
+                    (seekTargetUs - (seekSampleTimeUs - startUs)).coerceAtLeast(0L)
+                if (earlierTargetUs >= seekTargetUs) break
+                seekTargetUs = earlierTargetUs
+            } while (true)
 
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(format, null, null, 0)
             codec.start()
             codecStarted = true
 
-            data class PcmChunk(
-                val timestampUs: Long,
-                val sampleRate: Int,
-                val channels: Int,
-                val samples: ShortArray,
-            )
-
-            val chunks = mutableListOf<PcmChunk>()
+            val chunks = mutableListOf<DecodedPcmChunk>()
             var outputSampleRate = inputSampleRate
             var outputChannels = inputChannels
             var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
@@ -419,7 +434,7 @@ object LocalAudioProcessor {
                                     outputChannels,
                                 )
                                 if (pcmSamples.isNotEmpty()) {
-                                    chunks += PcmChunk(
+                                    chunks += DecodedPcmChunk(
                                         timestampUs = bufferInfo.presentationTimeUs,
                                         sampleRate = outputSampleRate,
                                         channels = outputChannels,
@@ -436,98 +451,107 @@ object LocalAudioProcessor {
                     }
                 }
             }
-
             require(chunks.isNotEmpty()) { "No decoded audio samples" }
             require(sawOutputFormat) { "Decoder did not announce a PCM output format" }
-            require(chunks.all { it.sampleRate == outputSampleRate && it.channels == outputChannels }) {
-                "Decoder output format is inconsistent"
-            }
 
             val startFrame = (startSec.toDouble() * outputSampleRate).roundToLong()
             val requestedFrames = (maxDurationSec.toDouble() * outputSampleRate).roundToInt()
-            val result = ShortArray(Math.multiplyExact(requestedFrames, outputChannels))
-            val written = BooleanArray(requestedFrames)
-            var nextMp3ChunkFrame: Long? = null
-            for (chunk in chunks) {
-                require(chunk.timestampUs >= 0L && chunk.samples.size % outputChannels == 0) {
-                    "Decoder produced invalid frame alignment or timestamps"
-                }
-                val timestampFrame =
-                    (chunk.timestampUs.toDouble() * outputSampleRate / 1_000_000.0).roundToLong()
-                val frameCount = chunk.samples.size / outputChannels
-                val chunkStartFrame = resolvePcmChunkStartFrame(
-                    timestampFrame = timestampFrame,
-                    previousEndFrame = nextMp3ChunkFrame,
-                    appendSequentially = mime == "audio/mpeg",
-                )
-                for (frame in 0 until frameCount) {
-                    val targetFrame = chunkStartFrame + frame - startFrame
-                    if (targetFrame !in 0 until requestedFrames.toLong()) continue
-                    val target = targetFrame.toInt()
-                    for (channel in 0 until outputChannels) {
-                        result[target * outputChannels + channel] =
-                            chunk.samples[frame * outputChannels + channel]
-                    }
-                    written[target] = true
-                }
-                if (mime == "audio/mpeg") {
-                    nextMp3ChunkFrame = chunkStartFrame + frameCount
-                }
-            }
+            val mapping = mapDecodedPcmChunks(
+                chunks = chunks,
+                startFrame = startFrame,
+                requestedFrames = requestedFrames,
+                sampleRate = outputSampleRate,
+                channels = outputChannels,
+                appendSequentially = mime == "audio/mpeg",
+            )
+            val result = mapping.samples
+            val written = mapping.written
 
             val maximumLeadingGapFrames =
                 (outputSampleRate * MAX_INITIAL_PTS_GAP_SEC).roundToInt()
             val decodedRange =
                 firstContiguousPcmFrameRange(written, maximumLeadingGapFrames)
-            if (decodedRange == null) {
-                val firstChunk = chunks.first()
-                val firstOutputFrame =
-                    (firstChunk.timestampUs.toDouble() * outputSampleRate / 1_000_000.0).roundToLong()
-                Log.e(
+            if (BuildConfig.DEBUG) {
+                Log.d(
                     "LocalAudioProcessor",
-                    "PCM timestamp mapping failed: mime=$mime, " +
-                        "trackDurationUs=$trackDurationUs, inputRate=$inputSampleRate, " +
+                    "PCM decode: durationUs=$trackDurationUs, inputRate=$inputSampleRate, " +
                         "inputChannels=$inputChannels, outputRate=$outputSampleRate, " +
-                        "outputChannels=$outputChannels, pcmEncoding=$pcmEncoding, " +
-                        "startUs=$startUs, endUs=$endUs, seekSampleTimeUs=$seekSampleTimeUs, " +
-                        "firstInputSampleTimeUs=$firstInputSampleTimeUs, " +
-                        "chunkCount=${chunks.size}, firstOutputPtsUs=${firstChunk.timestampUs}, " +
-                        "firstOutputFrame=$firstOutputFrame, " +
-                        "firstChunkFrames=${firstChunk.samples.size / outputChannels}, " +
-                        "lastOutputPtsUs=${chunks.last().timestampUs}, " +
-                        "mappedFrames=${written.count { it }}, requestedFrames=$requestedFrames",
+                        "outputChannels=$outputChannels, requestedUs=[$startUs,$endUs), " +
+                        "seekTargetUs=$seekTargetUs, seekSampleTimeUs=$seekSampleTimeUs, " +
+                        "startFrame=$startFrame, requestedFrames=$requestedFrames, " +
+                        "firstInputPtsUs=$firstInputSampleTimeUs, " +
+                        "firstOutputPtsUs=${chunks.firstOrNull()?.timestampUs}, " +
+                        "lastOutputPtsUs=${chunks.lastOrNull()?.timestampUs}, " +
+                        "buffers=${chunks.size}, decodedFrames=${mapping.decodedFrameCount}, " +
+                        "firstBufferSamples=${chunks.firstOrNull()?.samples?.size}, " +
+                        "lastBufferSamples=${chunks.lastOrNull()?.samples?.size}, " +
+                        "firstBufferFrames=${chunks.firstOrNull()?.samples?.size?.div(outputChannels)}, " +
+                        "lastBufferFrames=${chunks.lastOrNull()?.samples?.size?.div(outputChannels)}, " +
+                        "mappedFrames=${mapping.mappedFrameCount}, " +
+                        "mappedRange=${mapping.firstMappedFrame}..${mapping.lastMappedFrame}, " +
+                        "timestampGapFrames=${mapping.timestampGapFrames}, " +
+                        "timestampOverlapFrames=${mapping.timestampOverlapFrames}, " +
+                        "encoderDelayFrames=$encoderDelayFrames, " +
+                        "encoderPaddingFrames=$encoderPaddingFrames, " +
+                        "contiguousRange=$decodedRange",
                 )
+            }
+            if (decodedRange == null) {
+                if (BuildConfig.DEBUG) {
+                    Log.e(
+                        "LocalAudioProcessor",
+                        "PCM extraction rejected: reason=NO_CONTIGUOUS_PCM_IN_RANGE, " +
+                            "mime=$mime, pcmEncoding=$pcmEncoding, seekSampleTimeUs=$seekSampleTimeUs",
+                    )
+                }
             }
             require(decodedRange != null) { "No decoded samples in the requested range" }
             val decodedFrames = decodedRange.endFrameExclusive
-            if (decodedFrames < requestedFrames) {
+            val contiguousFrames = decodedFrames - decodedRange.startFrame
+            if (contiguousFrames < requestedFrames) {
                 val nextDecodedFrame = (decodedFrames until requestedFrames)
                     .firstOrNull { written[it] }
                 val chunkSummary = (chunks.take(4) + chunks.takeLast(4))
                     .joinToString { "${it.timestampUs}:${it.samples.size / outputChannels}" }
-                Log.w(
-                    "LocalAudioProcessor",
-                    "Short decoded PCM prefix: mime=$mime, sampleRate=$outputSampleRate, " +
-                        "encoderDelayFrames=$encoderDelayFrames, " +
-                        "encoderPaddingFrames=$encoderPaddingFrames, " +
-                        "startUs=$startUs, endUs=$endUs, " +
-                        "firstDecodedFrame=${decodedRange.startFrame}, " +
-                        "endFrame=$decodedFrames, nextDecodedFrame=$nextDecodedFrame, " +
-                        "mappedFrames=${written.count { it }}, requestedFrames=$requestedFrames, " +
-                        "chunks=${chunks.size}, chunkPtsFrames=$chunkSummary",
-                )
+                if (BuildConfig.DEBUG) {
+                    Log.w(
+                        "LocalAudioProcessor",
+                        "PCM extraction rejected: reason=SHORT_CONTIGUOUS_RANGE, " +
+                            "mime=$mime, sampleRate=$outputSampleRate, " +
+                            "startUs=$startUs, endUs=$endUs, " +
+                            "firstDecodedFrame=${decodedRange.startFrame}, " +
+                            "endFrame=$decodedFrames, contiguousFrames=$contiguousFrames, " +
+                            "nextDecodedFrame=$nextDecodedFrame, " +
+                            "mappedFrames=${mapping.mappedFrameCount}, " +
+                            "requestedFrames=$requestedFrames, buffers=${chunks.size}, " +
+                            "chunkPtsFrames=$chunkSummary",
+                    )
+                }
             }
             if (requireExact) {
-                require(decodedFrames == requestedFrames) {
-                    "Requested clip duration is not available at the decoded sample rate"
+                require(contiguousFrames == requestedFrames) {
+                    "Requested clip duration is not available at the decoded sample rate: " +
+                        "found $contiguousFrames contiguous frames in range " +
+                        "${decodedRange.startFrame}..$decodedFrames, " +
+                        "$requestedFrames frames requested"
                 }
-                return PcmData(result, outputSampleRate, outputChannels)
+                return PcmData(
+                    pcm = result,
+                    sampleRate = outputSampleRate,
+                    channels = outputChannels,
+                    mappedFrameCount = mapping.mappedFrameCount,
+                    firstMappedFrame = mapping.firstMappedFrame,
+                    lastMappedFrame = mapping.lastMappedFrame,
+                )
             }
             require(decodedFrames > 0) { "No decoded samples in the requested range" }
             return PcmData(
-                result.copyOf(decodedFrames * outputChannels),
-                outputSampleRate,
-                outputChannels,
+                pcm = result.copyOf(decodedFrames * outputChannels),
+                sampleRate = outputSampleRate,
+                channels = outputChannels,
+                mappedFrameCount = mapping.mappedFrameCount,
+                firstMappedFrame = mapping.firstMappedFrame,
+                lastMappedFrame = mapping.lastMappedFrame,
             )
         } finally {
             try {
