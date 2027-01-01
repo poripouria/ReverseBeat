@@ -40,14 +40,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reversebeat.domain.model.GameRules
 import com.reversebeat.domain.model.GameSession
+import com.reversebeat.domain.model.GameSetupRules
 import com.reversebeat.domain.model.JudgeSelectionMode
 import com.reversebeat.domain.model.Player
 import com.reversebeat.domain.model.PlayerAvatar
@@ -103,11 +108,20 @@ fun PlayerRegistrationScreen(
     var editError by remember { mutableStateOf(false) }
     var assignmentError by remember { mutableStateOf(false) }
     val oddRoster = players.size % 2 == 1
+    val focusManager = LocalFocusManager.current
+    val isCompositionValid = remember(players, teams, judgeId) {
+        GameSetupRules.validateLobby(players, teams, judgeId).isEmpty()
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(RbBackground),
+            .background(RbBackground)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = {
+                    focusManager.clearFocus()
+                })
+            },
     ) {
         Column(
             modifier = Modifier
@@ -327,18 +341,25 @@ fun PlayerRegistrationScreen(
             PrimaryButton(
                 text = "بررسی ترکیب در لابی ←",
                 onClick = onNext,
-                enabled = players.size >= 4,
+                enabled = isCompositionValid,
             )
         }
     }
 
     // ── Player Edit Dialog ────────────────────────────────────────────────────
     editingPlayer?.let { player ->
+        val activePlayer = players.firstOrNull { it.id == player.id } ?: player
+        val dialogFocusManager = LocalFocusManager.current
         AlertDialog(
             onDismissRequest = { editingPlayer = null },
-            title = { Text("ویرایش بازیکن ${player.name}", color = RbTextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("ویرایش بازیکن ${activePlayer.name}", color = RbTextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.pointerInput(Unit) {
+                        detectTapGestures(onTap = { dialogFocusManager.clearFocus() })
+                    },
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     OutlinedTextField(
                         value = editingName,
                         onValueChange = { editingName = it; editError = false },
@@ -358,21 +379,30 @@ fun PlayerRegistrationScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         PlayerAvatar.values().forEach { avatar ->
-                            val selected = player.avatar == avatar
+                            val selected = activePlayer.avatar == avatar
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(46.dp)
                                     .clip(CircleShape)
-                                    .background(if (selected) RbAccentPurple.copy(alpha = 0.25f) else RbCard)
+                                    .background(if (selected) RbAccentPurple.copy(alpha = 0.3f) else RbCard)
                                     .border(
-                                        if (selected) 2.dp else 1.dp,
-                                        if (selected) RbAccentPurple else RbBorder,
-                                        CircleShape,
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) RbAccentPurple else RbBorder,
+                                        shape = CircleShape,
                                     )
-                                    .clickable { onSetAvatar(player.id, avatar) },
+                                    .clickable { onSetAvatar(activePlayer.id, avatar) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(avatar.glyph, fontSize = 20.sp)
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(2.dp)
+                                            .clip(CircleShape)
+                                            .border(1.dp, RbAccentCyan, CircleShape)
+                                    )
+                                }
+                                Text(avatar.glyph, fontSize = 22.sp)
                             }
                         }
                     }
@@ -383,19 +413,23 @@ fun PlayerRegistrationScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         PlayerColor.values().forEach { color ->
-                            val selected = player.color == color
+                            val selected = activePlayer.color == color
                             val swatch = PlayerColors[color] ?: RbAccentPurple
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) RbAccentCyan.copy(alpha = 0.2f) else Color.Transparent)
+                                    .border(
+                                        width = if (selected) 2.5.dp else 0.dp,
+                                        color = if (selected) RbAccentCyan else Color.Transparent,
+                                        shape = CircleShape,
+                                    )
+                                    .padding(4.dp)
                                     .clip(CircleShape)
                                     .background(swatch)
-                                    .border(
-                                        if (selected) 3.dp else 1.dp,
-                                        if (selected) RbTextPrimary else RbBorder,
-                                        CircleShape,
-                                    )
-                                    .clickable { onSetColor(player.id, color) },
+                                    .border(1.dp, RbBorder, CircleShape)
+                                    .clickable { onSetColor(activePlayer.id, color) },
                             )
                         }
                     }
@@ -404,7 +438,7 @@ fun PlayerRegistrationScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (onRenamePlayer(player.id, editingName)) {
+                        if (onRenamePlayer(activePlayer.id, editingName)) {
                             editingPlayer = null
                         } else {
                             editError = true
@@ -442,28 +476,30 @@ private fun PlayerTeamAssignment(
     ) {
         PlayerAvatarView(player, size = 32.dp)
         Text(player.name, modifier = Modifier.weight(1f), color = RbTextPrimary, fontSize = 14.sp)
-        TextButton(
-            onClick = { expanded = true },
-            enabled = enabled,
-        ) {
-            Text(
-                text = currentTeam?.let { "تیم ${it.name}" } ?: "بدون تیم",
-                color = if (currentTeam != null) RbAccentPurple else RbTextMuted,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("بدون تیم") },
-                onClick = { onAssign(null); expanded = false },
-            )
-            teams.forEach { team ->
-                val memberCount = team.playerIds.size
-                DropdownMenuItem(
-                    text = { Text("تیم ${team.name}") },
-                    enabled = memberCount < 2 || team.id == currentTeam?.id,
-                    onClick = { onAssign(team.id); expanded = false },
+        Box {
+            TextButton(
+                onClick = { expanded = true },
+                enabled = enabled,
+            ) {
+                Text(
+                    text = currentTeam?.let { "تیم ${it.name}" } ?: "بدون تیم",
+                    color = if (currentTeam != null) RbAccentPurple else RbTextMuted,
+                    fontWeight = FontWeight.Bold,
                 )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("بدون تیم") },
+                    onClick = { onAssign(null); expanded = false },
+                )
+                teams.forEach { team ->
+                    val memberCount = team.playerIds.size
+                    DropdownMenuItem(
+                        text = { Text("تیم ${team.name}") },
+                        enabled = memberCount < 2 || team.id == currentTeam?.id,
+                        onClick = { onAssign(team.id); expanded = false },
+                    )
+                }
             }
         }
     }
