@@ -84,6 +84,154 @@ class GameSessionTest {
     }
 
     @Test
+    fun finalStandingsIgnoreIncompleteScoresAndUseCompetitionRanksForTies() {
+        val teamC = team(3, "C")
+        val session = GameSession(
+            id = "standings",
+            players = players,
+            teams = listOf(teamA, teamB, teamC),
+            totalRoundsPerTeam = 2,
+            rounds = listOf(
+                round(teamA, 1, completed = true).copy(
+                    scoreBreakdown = RoundScoreBreakdown(
+                        titleCorrect = true,
+                        excerptPerformanceCorrect = true,
+                    ),
+                ),
+                round(teamB, 2, completed = true).copy(
+                    scoreBreakdown = RoundScoreBreakdown(
+                        titleCorrect = true,
+                        excerptPerformanceCorrect = true,
+                    ),
+                ),
+                round(teamC, 3, completed = true).copy(
+                    scoreBreakdown = RoundScoreBreakdown(artistCorrect = true),
+                ),
+                round(teamA, 4, completed = true),
+                round(teamA, 5, completed = false).copy(
+                    scoreBreakdown = RoundScoreBreakdown(
+                        artistCorrect = true,
+                        titleCorrect = true,
+                        excerptPerformanceCorrect = true,
+                    ),
+                ),
+            ),
+            isEarlyTermination = true,
+        )
+
+        val standings = session.teamStandings()
+
+        assertEquals(listOf(1, 1, 3), standings.map { it.rank })
+        assertEquals(listOf(3, 3, 1), standings.map { it.score })
+        assertEquals(listOf(2, 1, 1), standings.map { it.completedTurns })
+        assertEquals(listOf(1, 1, 0), standings.map { it.titlePoints })
+        assertEquals(listOf(0, 0, 1), standings.map { it.artistPoints })
+        assertEquals(listOf(2, 2, 0), standings.map { it.excerptPerformancePoints })
+        assertEquals(1.5, standings[0].averagePointsPerCompletedTurn!!, 0.0)
+        assertEquals(3.0, standings[1].averagePointsPerCompletedTurn!!, 0.0)
+        assertEquals(listOf(teamA.id, teamB.id), session.leadingTeams().map { it.first.id })
+        assertTrue(session.isEarlyTermination)
+        assertFalse(session.isGameOver)
+        assertEquals(4, session.resultStatistics.completedTurns)
+        assertEquals(6, session.resultStatistics.plannedTurns)
+        assertEquals(1, session.resultStatistics.incompleteTurns)
+        assertEquals(1, session.resultStatistics.completedCycles)
+        assertEquals(2, session.resultStatistics.plannedCycles)
+        assertEquals(2, session.resultStatistics.titlePoints)
+        assertEquals(1, session.resultStatistics.artistPoints)
+        assertEquals(4, session.resultStatistics.excerptPerformancePoints)
+        assertEquals(7, session.resultStatistics.totalPoints)
+        assertEquals(standings.sumOf { it.score }, session.resultStatistics.totalPoints)
+        assertEquals(
+            standings.first().score,
+            standings.first().titlePoints +
+                standings.first().artistPoints +
+                standings.first().excerptPerformancePoints,
+        )
+    }
+
+    @Test
+    fun playerRoleStatisticsOnlyIncludeCompletedTurns() {
+        val session = GameSession(
+            id = "player-role-statistics",
+            players = players,
+            teams = listOf(teamA, teamB),
+            rounds = listOf(
+                round(teamA, 1, completed = true).copy(judgePlayerId = "b1"),
+                round(teamB, 2, completed = true).copy(judgePlayerId = "a1"),
+                round(teamA, 3, completed = false).copy(judgePlayerId = "b2"),
+            ),
+        )
+
+        val roleCounts = session.playerRoleStatistics().associateBy { it.player.id }
+
+        assertEquals(PlayerRoleStatistics(players[0], 1, 0, 1), roleCounts["a1"])
+        assertEquals(PlayerRoleStatistics(players[1], 0, 1, 0), roleCounts["a2"])
+        assertEquals(PlayerRoleStatistics(players[2], 1, 0, 1), roleCounts["b1"])
+        assertEquals(PlayerRoleStatistics(players[3], 0, 1, 0), roleCounts["b2"])
+    }
+
+    @Test
+    fun noCompletedTurnsDoNotProduceAProvisionalLeader() {
+        val session = GameSession(
+            id = "no-completed-turns",
+            players = players,
+            teams = listOf(teamA, teamB),
+            rounds = listOf(round(teamA, 1, completed = false)),
+            isEarlyTermination = true,
+        )
+
+        assertTrue(session.teamStandings().all { it.score == 0 })
+        assertTrue(session.teamStandings().all { it.averagePointsPerCompletedTurn == null })
+        assertTrue(session.leadingTeams().isEmpty())
+    }
+
+    @Test
+    fun freshGameSessionPreservesSetupAndClearsAllTurnResults() {
+        val independentJudge = Player("judge", "Independent judge")
+        val session = GameSession(
+            id = "completed-game",
+            players = players + independentJudge,
+            teams = listOf(teamA.copy(score = 6), teamB.copy(score = 2)),
+            judgePlayerId = independentJudge.id,
+            currentJudgePlayerId = "b1",
+            judgeSelectionMode = JudgeSelectionMode.Random,
+            teamAssignmentMode = TeamAssignmentMode.Manual,
+            rounds = listOf(round(teamA, 1, completed = true)),
+            currentRoundIndex = 1,
+            currentTeamIndex = 1,
+            totalRoundsPerTeam = 4,
+            phase = GamePhase.GameOver,
+            isEarlyTermination = true,
+        )
+
+        val rematch = session.freshGameSession("rematch", GamePhase.Lobby)
+
+        assertEquals("rematch", rematch.id)
+        assertEquals(players + independentJudge, rematch.players)
+        assertEquals(listOf(teamA.copy(score = 0), teamB.copy(score = 0)), rematch.teams)
+        assertEquals(independentJudge.id, rematch.judgePlayerId)
+        assertEquals(null, rematch.currentJudgePlayerId)
+        assertEquals(JudgeSelectionMode.Random, rematch.judgeSelectionMode)
+        assertEquals(TeamAssignmentMode.Manual, rematch.teamAssignmentMode)
+        assertEquals(4, rematch.totalRoundsPerTeam)
+        assertTrue(rematch.rounds.isEmpty())
+        assertEquals(0, rematch.currentRoundIndex)
+        assertEquals(0, rematch.currentTeamIndex)
+        assertFalse(rematch.isEarlyTermination)
+        assertTrue(rematch.phase is GamePhase.Lobby)
+        assertTrue(rematch.isSetupEditable)
+        assertEquals(1, session.rounds.size)
+        assertEquals(6, session.teams.first().score)
+        assertEquals("a1", rematch.imitatorFor(teamA)?.id)
+        assertEquals("a2", rematch.guesserFor(teamA)?.id)
+
+        val editableSetup = session.freshGameSession("new-setup", GamePhase.PlayerRegistration)
+        assertTrue(editableSetup.phase is GamePhase.PlayerRegistration)
+        assertTrue(editableSetup.rounds.isEmpty())
+    }
+
+    @Test
     fun earlyTerminationIsExplicitAndDoesNotChangeNormalCompletionState() {
         val normal = sessionWithRounds()
         val endedEarly = normal.copy(isEarlyTermination = true)

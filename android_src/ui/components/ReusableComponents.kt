@@ -353,7 +353,13 @@ fun AlternativeClipRow(
 }
 
 @Composable
-fun LeaderboardRow(rank: Int, team: Team, players: List<Player>, score: Int) {
+fun LeaderboardRow(
+    rank: Int,
+    team: Team,
+    players: List<Player>,
+    score: Int,
+    supportingText: String? = null,
+) {
     val medal = when (rank) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; else -> "#$rank" }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -361,13 +367,23 @@ fun LeaderboardRow(rank: Int, team: Team, players: List<Player>, score: Int) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
+            modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(medal, fontSize = 20.sp)
-            Column {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(TeamColors[team.color] ?: RbAccentPurple),
+            )
+            Column(modifier = Modifier.weight(1f)) {
                 Text(team.displayName, color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 players.forEach { PlayerIdentityLabel(it) }
+                supportingText?.let {
+                    Text(it, color = RbTextMuted, fontSize = 11.sp)
+                }
             }
         }
         Box(

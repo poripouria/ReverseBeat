@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -367,7 +368,12 @@ private fun CompletedRoundHistory(
 }
 
 @Composable
-private fun RoundHistoryCard(session: GameSession, round: Round) {
+internal fun RoundHistoryCard(
+    session: GameSession,
+    round: Round,
+    expanded: Boolean = true,
+    onToggleExpanded: (() -> Unit)? = null,
+) {
     val imitator = session.imitatorFor(round)
     val guesser = session.guesserFor(round)
     val judge = round.judgePlayerId?.let(session::playerById)
@@ -379,38 +385,76 @@ private fun RoundHistoryCard(session: GameSession, round: Round) {
         }
         .sumOf { it.scoreAwarded }
 
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Text("نوبت ${round.roundNumber} · ${round.team.displayName}", color = RbTextPrimary, fontWeight = FontWeight.Medium)
+    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onToggleExpanded) {
+        Text(
+            "چرخه ${session.roundNumberFor(round)} · نوبت بازی ${round.roundNumber} · ${round.team.displayName}",
+            color = RbTextPrimary,
+            fontWeight = FontWeight.Medium,
+        )
         Text(
             "امتیاز داور: ${round.scoreAwarded} · مجموع تیم تا این نوبت: $teamScoreAtRound",
             color = RbGold,
             fontSize = 12.sp,
         )
-        Text(
-            "عنوان ${if (round.scoreBreakdown.titleCorrect) "درست" else "نادرست"} · " +
-                "هنرمند ${if (round.scoreBreakdown.artistCorrect) "درست" else "نادرست"} · " +
-                "اجرا ${if (round.scoreBreakdown.excerptPerformanceCorrect) "درست" else "نادرست"}",
-            color = RbTextMuted,
-            fontSize = 11.sp,
-        )
-        imitator?.let {
-            Text("تقلید", color = RbTextMuted, fontSize = 10.sp)
-            PlayerIdentityLabel(it)
+        onToggleExpanded?.let {
+            Text(
+                if (expanded) "بستن جزئیات" else "نمایش جزئیات",
+                color = RbAccentPurple,
+                fontSize = 11.sp,
+            )
         }
-        guesser?.let {
-            Text("حدس", color = RbTextMuted, fontSize = 10.sp)
-            PlayerIdentityLabel(it)
+        if (expanded) {
+            HorizontalDivider(color = RbBorder, modifier = Modifier.padding(vertical = 8.dp))
+            Text("جزئیات ثبت‌شده توسط داور", color = RbTextMuted, fontSize = 11.sp)
+            Text(
+                "عنوان آهنگ: ${if (round.scoreBreakdown.titleCorrect) "درست · ۱ از ۱" else "نادرست · ۰ از ۱"}",
+                color = RbTextMuted,
+                fontSize = 11.sp,
+            )
+            Text(
+                "هنرمند: ${if (round.scoreBreakdown.artistCorrect) "درست · ۱ از ۱" else "نادرست · ۰ از ۱"}",
+                color = RbTextMuted,
+                fontSize = 11.sp,
+            )
+            Text(
+                "اجرای بخش آهنگ: ${
+                    if (round.scoreBreakdown.excerptPerformanceCorrect) "درست · ۲ از ۲" else "نادرست · ۰ از ۲"
+                }",
+                color = RbTextMuted,
+                fontSize = 11.sp,
+            )
+            imitator?.let {
+                Text("تقلیدکننده", color = RbTextMuted, fontSize = 10.sp)
+                PlayerIdentityLabel(it)
+            }
+            guesser?.let {
+                Text("حدس‌زن", color = RbTextMuted, fontSize = 10.sp)
+                PlayerIdentityLabel(it)
+            }
+            judge?.let {
+                Text("داور: ${it.name}", color = RbTextMuted, fontSize = 11.sp)
+            }
+            Text(
+                "عنوان حدس‌زده‌شده: ${round.player2Answer.displayOrMissing()}",
+                color = RbTextPrimary,
+                fontSize = 12.sp,
+            )
+            Text(
+                "هنرمند حدس‌زده‌شده: ${round.player2Artist.displayOrMissing()}",
+                color = RbTextPrimary,
+                fontSize = 12.sp,
+            )
+            Text(
+                "نام فایل صوتی: ${round.songFile?.displayName ?: "در دسترس نیست"}",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
+            Text(
+                "نام هنرمند/عنوان تأییدشده در داده‌های بازی ذخیره نشده است.",
+                color = RbTextMuted,
+                fontSize = 11.sp,
+            )
         }
-        judge?.let {
-            Text("داور: ${it.name}", color = RbTextMuted, fontSize = 11.sp)
-        }
-        Text("حدس آهنگ: ${round.player2Answer.displayOrMissing()}", color = RbTextPrimary, fontSize = 12.sp)
-        Text("حدس هنرمند: ${round.player2Artist.displayOrMissing()}", color = RbTextPrimary, fontSize = 12.sp)
-        Text(
-            "نام فایل پاسخ اصلی: ${round.songFile?.displayName ?: "در دسترس نیست"}",
-            color = RbTextMuted,
-            fontSize = 12.sp,
-        )
     }
 }
 

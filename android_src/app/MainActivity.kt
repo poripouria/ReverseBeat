@@ -163,16 +163,22 @@ fun ReverseBeatRoot() {
         }
         route?.let {
             if (currentRoute != it) {
+                val leavingResultsForSetup = currentRoute == Screen.Leaderboard.route &&
+                    (it == Screen.Players.route || it == Screen.Lobby.route)
+                if (leavingResultsForSetup) setupStackCleared = false
                 navController.navigate(it) {
                     launchSingleTop = true
                     when {
+                        leavingResultsForSetup -> {
+                            popUpTo(navController.graph.id) { inclusive = false }
+                        }
                         it == Screen.Home.route -> {
                             navController.currentDestination?.id?.let { destinationId ->
                                 popUpTo(destinationId) { inclusive = true }
                             }
                         }
                         session.hasStartedGameplay && !setupStackCleared -> {
-                            popUpTo(Screen.Home.route) { inclusive = true }
+                            popUpTo(navController.graph.id) { inclusive = false }
                             setupStackCleared = true
                         }
                         session.hasStartedGameplay -> {
@@ -535,7 +541,8 @@ fun ReverseBeatRoot() {
             composable(Screen.Leaderboard.route) {
                 LeaderboardScreen(
                     session = session,
-                    onPlayAgain = viewModel::resetGame,
+                    onRematch = { viewModel.prepareRematch() },
+                    onNewGameSetup = { viewModel.prepareNewGameSetup() },
                 )
             }
 

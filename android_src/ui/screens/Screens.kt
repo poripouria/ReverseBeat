@@ -449,14 +449,18 @@ fun RecordingScreen(
 @Composable
 fun LeaderboardScreen(
     session: GameSession,
-    onPlayAgain: () -> Unit,
+    onRematch: () -> Unit,
+    onNewGameSetup: () -> Unit,
 ) {
-    val ranked = session.rankedTeams()
+    val standings = session.teamStandings()
     val leaders = session.leadingTeams()
     val isTied = leaders.size > 1
+    val statistics = session.resultStatistics
+    var expandedRoundKey by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
+    var showPlayerStatistics by rememberSaveable(session.id) { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize().background(RbBackground)) {
-        if (!session.isEarlyTermination && !isTied) ConfettiOverlay()
+        if (!session.isEarlyTermination && leaders.size == 1) ConfettiOverlay()
 
         Column(
             modifier = Modifier
@@ -470,101 +474,258 @@ fun LeaderboardScreen(
             Text("🎉", fontSize = 56.sp)
             Spacer(Modifier.height(12.dp))
             Text(
-                if (session.isEarlyTermination) "بازی زودتر از موعد پایان یافت"
-                else "بازی کامل شد!",
+                when {
+                    session.isEarlyTermination -> "بازی زودتر از موعد پایان یافت"
+                    else -> "بازی کامل شد!"
+                },
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = RbTextPrimary,
             )
             Text(
-                if (session.isEarlyTermination) "نتایج نوبت‌های ثبت‌شده"
-                else "نتایج نهایی",
+                if (session.isEarlyTermination) {
+                    "نتیجهٔ موقت بر اساس نوبت‌های تکمیل‌شده"
+                } else {
+                    "نتایج نهایی"
+                },
                 fontSize = 14.sp,
                 color = RbTextMuted,
             )
 
             Spacer(Modifier.height(24.dp))
 
-            if (leaders.size == 1) {
-                val (team, score) = leaders.single()
+            if (leaders.isNotEmpty()) {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    borderColor = RbAccentPurple.copy(alpha = 0.4f),
+                    borderColor = if (isTied) RbGold.copy(alpha = 0.5f) else RbAccentPurple.copy(alpha = 0.4f),
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    ) {
-                        Text(
-                            when {
-                                session.isEarlyTermination -> "پیشتاز هنگام پایان زودهنگام"
-                                else -> "🏆 برنده"
-                            },
-                            color = RbGold,
-                            fontSize = 13.sp,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(team.displayName, color = RbTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            session.playersFor(team).joinToString(" · ") { it.name },
-                            color = RbTextMuted,
-                            fontSize = 13.sp,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text("$score امتیاز", color = RbGold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            } else if (isTied) {
-                GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbGold.copy(alpha = 0.5f)) {
                     Text(
-                        if (session.isEarlyTermination) "مساوی تا زمان پایان بازی"
-                        else "بازی با تساوی پایان یافت",
+                        when {
+                            session.isEarlyTermination && isTied -> "تساوی فعلی"
+                            session.isEarlyTermination -> "پیشتاز فعلی · نه برندهٔ قطعی"
+                            isTied -> "بازی با تساوی پایان یافت"
+                            else -> "🏆 برنده"
+                        },
                         color = RbGold,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    if (session.isEarlyTermination) {
+                        Text(
+                            "این نتیجه موقت است و نوبت‌های باقی‌مانده در امتیازها حساب نشده‌اند.",
+                            color = RbTextMuted,
+                            fontSize = 12.sp,
+                        )
+                    } else if (isTied) {
+                        Text(
+                            "تیم‌های هم‌امتیاز رتبهٔ برابر می‌گیرند؛ معیار دیگری برای شکستن تساوی وجود ندارد.",
+                            color = RbTextMuted,
+                            fontSize = 12.sp,
+                        )
+                    }
                     leaders.forEach { (team, score) ->
+                        val standing = standings.first { it.team.id == team.id }
                         LeaderboardRow(
-                            rank = 1,
+                            rank = standing.rank,
                             team = team,
                             players = session.playersFor(team),
                             score = score,
+                            supportingText = standing.resultDetails(session.totalRoundsPerTeam),
                         )
                     }
+                }
+            } else {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "هنوز نوبت تکمیل‌شده‌ای برای رتبه‌بندی ثبت نشده است.",
+                        color = RbTextMuted,
+                        fontSize = 14.sp,
+                    )
                 }
             }
 
             Spacer(Modifier.height(16.dp))
 
-            // ── Leaderboard ────────────────────────────────────
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("LEADERBOARD", color = RbTextMuted, fontSize = 11.sp, letterSpacing = 1.sp)
+                Text("جدول امتیازها", color = RbTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "امتیازهای جدول فقط از نوبت‌های تکمیل‌شده محاسبه شده‌اند.",
+                    color = RbTextMuted,
+                    fontSize = 11.sp,
+                )
+                Text(
+                    "امتیاز برابر رتبهٔ برابر می‌گیرد؛ رتبهٔ بعدی جایگاه‌های تساوی را در نظر می‌گیرد.",
+                    color = RbTextMuted,
+                    fontSize = 11.sp,
+                )
                 Spacer(Modifier.height(12.dp))
 
-                var previousScore: Int? = null
-                var visibleRank = 0
-                ranked.forEachIndexed { index, (team, score) ->
-                    if (score != previousScore) {
-                        visibleRank = index + 1
-                        previousScore = score
-                    }
+                standings.forEachIndexed { index, standing ->
                     LeaderboardRow(
-                        rank = visibleRank,
-                        team = team,
-                        players = session.playersFor(team),
-                        score = score,
+                        rank = standing.rank,
+                        team = standing.team,
+                        players = session.playersFor(standing.team),
+                        score = standing.score,
+                        supportingText = standing.resultDetails(session.totalRoundsPerTeam),
                     )
-                    if (index < ranked.size - 1) {
-                        Divider(color = RbBorder, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
+                    if (index < standings.size - 1) {
+                        HorizontalDivider(color = RbBorder, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                }
+
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("آمار بازی", color = RbTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "نوبت‌های تکمیل‌شده: ${statistics.completedTurns} از ${statistics.plannedTurns}",
+                    color = RbTextPrimary,
+                    fontSize = 13.sp,
+                )
+                Text(
+                    "چرخه‌های کامل‌شده: ${statistics.completedCycles} از ${statistics.plannedCycles}",
+                    color = RbTextPrimary,
+                    fontSize = 13.sp,
+                )
+                if (statistics.incompleteTurns > 0) {
+                    Text(
+                        "نوبت‌های شروع‌شده اما ناتمام: ${statistics.incompleteTurns} · بدون امتیاز در نتایج",
+                        color = RbGold,
+                        fontSize = 12.sp,
+                    )
+                }
+                HorizontalDivider(color = RbBorder, modifier = Modifier.padding(vertical = 8.dp))
+                Text(
+                    "امتیاز از عنوان: ${statistics.titlePoints} · " +
+                        "از هنرمند: ${statistics.artistPoints} · " +
+                        "از اجرای بخش: ${statistics.excerptPerformancePoints}",
+                    color = RbTextMuted,
+                    fontSize = 12.sp,
+                )
+                Text(
+                    "مجموع امتیازهای ثبت‌شده: ${statistics.totalPoints}",
+                    color = RbGold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            if (session.players.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showPlayerStatistics = !showPlayerStatistics },
+                ) {
+                    Text(
+                        if (showPlayerStatistics) "بستن آمار نقش بازیکنان" else "نمایش آمار نقش بازیکنان",
+                        color = RbTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (showPlayerStatistics) {
+                        Text(
+                            "فقط نقش‌های نوبت‌های تکمیل‌شده شمرده شده‌اند.",
+                            color = RbTextMuted,
+                            fontSize = 11.sp,
+                        )
+                        session.playerRoleStatistics().forEach { roleStatistics ->
+                            HorizontalDivider(color = RbBorder, thickness = 0.5.dp, modifier = Modifier.padding(vertical = 6.dp))
+                            PlayerIdentityLabel(roleStatistics.player)
+                            Text(
+                                "تقلید: ${roleStatistics.imitatorTurns} · " +
+                                    "حدس: ${roleStatistics.guesserTurns} · " +
+                                    "داوری: ${roleStatistics.judgeTurns}",
+                                color = RbTextMuted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text("تاریخچهٔ نوبت‌های تکمیل‌شده", color = RbTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "جزئیات هر نوبت را برای مشاهدهٔ نقش‌ها، حدس‌ها و امتیاز داور باز کنید.",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
+            if (session.completedRounds.isEmpty()) {
+                Text("نوبت تکمیل‌شده‌ای برای نمایش وجود ندارد.", color = RbTextMuted, fontSize = 12.sp)
+            } else {
+                session.completedRounds
+                    .groupBy(session::roundNumberFor)
+                    .toSortedMap()
+                    .forEach { (cycleNumber, roundsInCycle) ->
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "چرخهٔ $cycleNumber از ${session.totalRoundsPerTeam}",
+                            color = RbAccentPurple,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        roundsInCycle.forEach { round ->
+                            Spacer(Modifier.height(8.dp))
+                            val key = "${round.team.id}:${round.roundNumber}"
+                            RoundHistoryCard(
+                                session = session,
+                                round = round,
+                                expanded = expandedRoundKey == key,
+                                onToggleExpanded = {
+                                    expandedRoundKey = if (expandedRoundKey == key) null else key
+                                },
+                            )
+                        }
+                    }
+            }
+
+            if (session.incompleteRounds.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text("نوبت‌های ناتمام", color = RbGold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                session.incompleteRounds.forEach { round ->
+                    Spacer(Modifier.height(8.dp))
+                    GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbGold.copy(alpha = 0.4f)) {
+                        Text(
+                            "${round.team.displayName} · چرخهٔ ${session.roundNumberFor(round)} · نوبت بازی ${round.roundNumber}",
+                            color = RbTextPrimary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            "این نوبت کامل نشده است و در جدول و آمار امتیازها محاسبه نمی‌شود.",
+                            color = RbTextMuted,
+                            fontSize = 12.sp,
+                        )
                     }
                 }
             }
 
             Spacer(Modifier.height(24.dp))
 
-            PrimaryButton(text = "🔄 بازی مجدد", onClick = onPlayAgain)
+            PrimaryButton(text = "🔄 بازی مجدد با همین تیم‌ها", onClick = onRematch)
+            Text(
+                "پیش از شروع، تعداد نوبت‌ها را در لابی بررسی یا تغییر دهید.",
+                color = RbTextMuted,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+            )
+            GhostButton(
+                text = "بازی جدید · ویرایش بازیکنان و تیم‌ها",
+                onClick = onNewGameSetup,
+            )
 
             Spacer(Modifier.height(32.dp))
         }
     }
+}
+
+private fun TeamStanding.resultDetails(totalRoundsPerTeam: Int): String = buildString {
+    append("نوبت‌های تکمیل‌شده: $completedTurns از $totalRoundsPerTeam")
+    averagePointsPerCompletedTurn?.let {
+        append(" · میانگین هر نوبت: ${String.format(java.util.Locale.ROOT, "%.1f", it)}")
+    }
+    append(" · عنوان: $titlePoints · هنرمند: $artistPoints · اجرای بخش: $excerptPerformancePoints")
 }

@@ -1030,6 +1030,21 @@ class GameViewModel @Inject constructor(
         updateRoster(_gameSession.value.players)
     }
 
+    fun prepareRematch(): Boolean = prepareFreshGame(GamePhase.Lobby)
+
+    fun prepareNewGameSetup(): Boolean = prepareFreshGame(GamePhase.PlayerRegistration)
+
+    private fun prepareFreshGame(startingPhase: GamePhase): Boolean {
+        val session = _gameSession.value
+        if (session.phase !is GamePhase.GameOver) return false
+        resetRoundUiState()
+        _gameSession.value = session.freshGameSession(
+            newId = UUID.randomUUID().toString(),
+            startingPhase = startingPhase,
+        )
+        return true
+    }
+
     private fun seedDefaultPlayers() {
         val players = PlayerRoster.defaults()
         val session = _gameSession.value

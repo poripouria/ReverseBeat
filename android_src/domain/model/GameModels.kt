@@ -157,6 +157,40 @@ data class RoundScoreBreakdown(
             (if (excerptPerformanceCorrect) 2 else 0)
 }
 
+data class TeamStanding(
+    val team: Team,
+    val rank: Int,
+    val score: Int,
+    val completedTurns: Int,
+    val titlePoints: Int,
+    val artistPoints: Int,
+    val excerptPerformancePoints: Int,
+) {
+    val averagePointsPerCompletedTurn: Double?
+        get() = if (completedTurns == 0) null else score.toDouble() / completedTurns
+}
+
+data class PlayerRoleStatistics(
+    val player: Player,
+    val imitatorTurns: Int,
+    val guesserTurns: Int,
+    val judgeTurns: Int,
+)
+
+data class GameResultStatistics(
+    val completedTurns: Int,
+    val plannedTurns: Int,
+    val incompleteTurns: Int,
+    val completedCycles: Int,
+    val plannedCycles: Int,
+    val titlePoints: Int,
+    val artistPoints: Int,
+    val excerptPerformancePoints: Int,
+) {
+    val totalPoints: Int
+        get() = titlePoints + artistPoints + excerptPerformancePoints
+}
+
 data class GameSession(
     val id: String,
     val players: List<Player> = emptyList(),
@@ -174,6 +208,26 @@ data class GameSession(
 ) {
     val currentTeam: Team get() = teams[currentTeamIndex]
     val currentTeamOrNull: Team? get() = teams.getOrNull(currentTeamIndex)
+    val completedRounds: List<Round>
+        get() = rounds.filter { it.completed }.sortedBy { it.roundNumber }
+    val incompleteRounds: List<Round>
+        get() = rounds.filterNot { it.completed }.sortedBy { it.roundNumber }
+    val resultStatistics: GameResultStatistics
+        get() {
+            val completed = completedRounds
+            return GameResultStatistics(
+                completedTurns = completed.size,
+                plannedTurns = teams.size * totalRoundsPerTeam,
+                incompleteTurns = incompleteRounds.size,
+                completedCycles = completedGameRounds,
+                plannedCycles = totalRoundsPerTeam,
+                titlePoints = completed.count { it.scoreBreakdown.titleCorrect },
+                artistPoints = completed.count { it.scoreBreakdown.artistCorrect },
+                excerptPerformancePoints = completed.count {
+                    it.scoreBreakdown.excerptPerformanceCorrect
+                } * 2,
+            )
+        }
     val isCurrentTurnResolvable: Boolean
         get() = currentTeamOrNull?.let { team ->
             team.playerIds.size == 2 &&
@@ -288,6 +342,57 @@ data class GameSession(
     fun eligibleJudgesFor(team: Team): List<Player> =
         players.filterNot { it.id in team.playerIds }
 
+    fun teamStandings(): List<TeamStanding> {
+        val completed = completedRounds
+        val roundsByTeamId = completed.groupBy { it.team.id }
+        val scoreByTeamId = roundsByTeamId.mapValues { (_, turns) ->
+            turns.sumOf { it.scoreAwarded }
+        }
+        val sortedTeams = teams.withIndex().sortedWith(
+            compareByDescending<IndexedValue<Team>> { scoreByTeamId[it.value.id] ?: 0 }
+                .thenBy { it.index },
+        )
+        var previousScore: Int? = null
+        var currentRank = 0
+        return sortedTeams.mapIndexed { index, indexedTeam ->
+            val team = indexedTeam.value
+            val score = scoreByTeamId[team.id] ?: 0
+            val turns = roundsByTeamId[team.id].orEmpty()
+            if (score != previousScore) currentRank = index + 1
+            previousScore = score
+            TeamStanding(
+                team = team,
+                rank = currentRank,
+                score = score,
+                completedTurns = turns.size,
+                titlePoints = turns.count { it.scoreBreakdown.titleCorrect },
+                artistPoints = turns.count { it.scoreBreakdown.artistCorrect },
+                excerptPerformancePoints = turns.count {
+                    it.scoreBreakdown.excerptPerformanceCorrect
+                } * 2,
+            )
+        }
+    }
+
+    fun playerRoleStatistics(): List<PlayerRoleStatistics> {
+        val completed = completedRounds
+        val roles = completed.map { round ->
+            round to Triple(
+                imitatorFor(round)?.id,
+                guesserFor(round)?.id,
+                round.judgePlayerId,
+            )
+        }
+        return players.map { player ->
+            PlayerRoleStatistics(
+                player = player,
+                imitatorTurns = roles.count { it.second.first == player.id },
+                guesserTurns = roles.count { it.second.second == player.id },
+                judgeTurns = roles.count { it.second.third == player.id },
+            )
+        }
+    }
+
     fun isValidJudgeForCurrentTurn(playerId: String?): Boolean {
         val activeTeam = teams.getOrNull(currentTeamIndex) ?: return false
         if (players.size % 2 == 1) {
@@ -306,10 +411,22 @@ data class GameSession(
         }.sortedByDescending { it.second }
 
     fun leadingTeams(): List<Pair<Team, Int>> {
-        val ranked = rankedTeams()
-        val highestScore = ranked.firstOrNull()?.second ?: return emptyList()
-        return ranked.takeWhile { it.second == highestScore }
+        if (completedRounds.isEmpty()) return emptyList()
+        val leaders = teamStandings().takeWhile { it.rank == 1 }
+        return leaders.map { it.team to it.score }
     }
+
+    fun freshGameSession(newId: String, startingPhase: GamePhase): GameSession =
+        copy(
+            id = newId,
+            teams = teams.map { it.copy(score = 0) },
+            currentJudgePlayerId = null,
+            rounds = emptyList(),
+            currentRoundIndex = 0,
+            currentTeamIndex = 0,
+            phase = startingPhase,
+            isEarlyTermination = false,
+        )
 }
 
 // ── UI State ──────────────────────────────────────────────────────────────────
