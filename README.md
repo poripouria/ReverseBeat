@@ -6,12 +6,6 @@ Reverse Beat is a fast-paced music party game for Android. Listen to a reversed 
 
 This game was inspired by ["Barax va Sarotah" (برعکس و سر و ته)](https://youtu.be/FyJVmXF6Sg4?si=bx7TQSkI9u1xRtOp), a game show that aired on Manoto TV.
 
-## Release
-
-- Version: 2.1.2
-- Local installable APK: `release/ReverseBeat-v2.1.2.apk` (signed with the local Android debug key;
-  for sideload testing, not a production release)
-
 ## Download
 
 Download the APK from the GitHub Releases page and install it on your Android device.
@@ -19,7 +13,7 @@ Download the APK from the GitHub Releases page and install it on your Android de
 ## Install
 
 1. Download the APK from the official GitHub Releases page, or use the local debug build
-   `release/ReverseBeat-v2.1.2.apk` for testing.
+   `release/ReverseBeat-v2.2.0.apk` for testing.
 2. Open the file.
 3. If prompted, allow installation from unknown sources.
 4. Finish the installation and launch the game.
