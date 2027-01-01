@@ -13,7 +13,7 @@ Download the APK from the GitHub Releases page and install it on your Android de
 ## Install
 
 1. Download the APK from the official GitHub Releases page, or use the local debug build
-   `release/ReverseBeat-v2.2.0.apk` for testing.
+   `release/ReverseBeat-v3.0.0.apk` for testing.
 2. Open the file.
 3. If prompted, allow installation from unknown sources.
 4. Finish the installation and launch the game.
