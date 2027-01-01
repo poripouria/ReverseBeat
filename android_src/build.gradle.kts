@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val appVersionName = "2.1.2"
+val appVersionName = "2.2.0"
 
 android {
     namespace = "com.reversebeat"
@@ -28,7 +28,7 @@ android {
         applicationId = "com.reversebeat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
+        versionCode = 24
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -41,6 +41,8 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // For local sideload testing only; production releases need a dedicated key.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
