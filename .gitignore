@@ -6,6 +6,7 @@ Thumbs.db
 # IntelliJ/Android Studio
 .idea/
 .agents/
+.github/
 !.idea/.gitignore
 *.iml
 
