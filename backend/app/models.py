@@ -11,7 +11,7 @@ class ClipInfo(BaseModel):
     start_sec: float = Field(..., ge=0.0, allow_inf_nan=False, description="Clip start time in seconds")
     end_sec: float = Field(..., ge=0.0, allow_inf_nan=False, description="Clip end time in seconds")
     duration: float = Field(
-        default=6.0,
+        default=8.0,
         gt=0.0,
         allow_inf_nan=False,
         description="Clip duration in seconds",
@@ -89,7 +89,7 @@ class AnalysisResult(BaseModel):
 class ReverseRequest(BaseModel):
     job_id: str
     start_sec: float = Field(..., ge=0.0)
-    duration_sec: float = Field(default=6.0, ge=1.0, le=30.0)
+    duration_sec: float = Field(default=8.0, ge=1.0, le=30.0)
 
 
 class ProcessingStatus(BaseModel):

@@ -9,7 +9,7 @@ object ClipSelectionRules {
             clip.endSec.isFinite() &&
             clip.endSec > clip.startSec &&
             clip.durationSec.isFinite() &&
-            clip.durationSec > 0f &&
+            clip.durationSec == GameRules.CHALLENGE_CLIP_DURATION_SEC &&
             clip.endSec <= songDurationSec &&
             clip.startSec + clip.durationSec <= songDurationSec
 

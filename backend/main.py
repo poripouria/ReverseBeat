@@ -157,7 +157,7 @@ async def analyze_song(
 async def clip_and_reverse(
     file: UploadFile = File(...),
     start_sec: float = 0.0,
-    duration_sec: float = 6.0,
+    duration_sec: float = 8.0,
 ) -> FileResponse:
     job_id = uuid.uuid4().hex[:8]
     input_path = _input_path(file, job_id, "input")

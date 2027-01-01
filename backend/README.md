@@ -20,7 +20,7 @@ adb reverse tcp:8765 tcp:8765
 ```
 
 Backend clients that cannot reach the server should provide their own fallback; the Android
-app's local analysis and manual six-second clip selection do not depend on backend availability.
+app's local analysis and manual eight-second clip selection do not depend on backend availability.
 
 Without both `ELEMUSIC_MODEL_DIR` and a verified `SCNET_MODEL_PATH`, `/analyze` uses the
 uncalibrated heuristic path. Model-backed suggestions remain uncalibrated and require manual
@@ -111,10 +111,8 @@ No Persian or English song evaluation numbers are claimed until local annotated 
 both model assets are supplied and this command completes. The existing SCNet smoke test
 uses generated synthetic audio only; it is not multilingual singing-detection evaluation.
 
-Game playback uses the selected six-second clip directly. Earlier Android code added one
-second of padding on each side, making an eight-second playback/reverse clip and shifting
-starts at the beginning of a song. That padding has been removed. Both processors validate
-clip boundaries and extract sample-aligned audio instead of shortening a clip at the file edge.
+Game playback uses the selected eight-second clip directly. Both processors validate clip
+boundaries and extract sample-aligned audio instead of shortening a clip at the file edge.
 The `/clip-and-reverse` response reports the original sample rate and exclusive source
 sample bounds (plus their exact seconds equivalents) in headers.
 

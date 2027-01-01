@@ -3,7 +3,6 @@ package com.reversebeat.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +24,7 @@ import androidx.compose.runtime.Composable
 import com.reversebeat.domain.model.AudioPlayerState
 import com.reversebeat.domain.model.GameSession
 import com.reversebeat.domain.model.Round
+import com.reversebeat.domain.model.RoundScoreBreakdown
 import com.reversebeat.ui.components.GhostButton
 import com.reversebeat.ui.components.GlassCard
 import com.reversebeat.ui.components.PlayerIdentityLabel
@@ -43,7 +43,7 @@ import com.reversebeat.ui.theme.RbTextPrimary
 fun ScoringScreen(
     session: GameSession,
     playerState: AudioPlayerState,
-    onAwardScore: (Int, Int) -> Unit,
+    onUpdateScoreBreakdown: (Int, RoundScoreBreakdown) -> Unit,
     onPlayOriginal: () -> Unit,
     onPausePlayback: () -> Unit,
     onResumePlayback: () -> Unit,
@@ -68,8 +68,8 @@ fun ScoringScreen(
         Spacer(Modifier.height(24.dp))
         TeamBadge(
             team = team,
-            roundNumber = round?.roundNumber ?: (session.currentRoundIndex + 1),
-            totalTurns = session.teams.size * session.totalRoundsPerTeam,
+            roundNumber = round?.let(session::roundNumberFor) ?: session.currentTeamRoundNumber,
+            totalTurns = session.totalRoundsPerTeam,
         )
         Spacer(Modifier.height(10.dp))
         ScreenHeader(
@@ -150,29 +150,60 @@ fun ScoringScreen(
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("امتیاز داور", color = RbTextMuted, fontSize = 11.sp)
             Text(
-                "$score از ۳ امتیاز",
+                "$score از ۴ امتیاز",
                 color = RbTextPrimary,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                "در این نسخه، داور می‌تواند امتیاز ۰ تا ۳ را انتخاب کند؛ معیار دقیق هر امتیاز " +
-                    "و وضعیت درست/نادرست جداگانه در قواعد بازی تعریف یا ذخیره نشده است.",
+                "عنوان درست: ۱ امتیاز · هنرمند درست: ۱ امتیاز · اجرای درستِ بخش: ۲ امتیاز",
                 color = RbTextMuted,
                 fontSize = 12.sp,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GhostButton(
-                    text = "−۱",
-                    onClick = { onAwardScore(team.id, -1) },
-                    enabled = score > 0 && !playerState.isLoading && !playerState.isPlaying,
-                    modifier = Modifier.weight(1f),
+                    text = "${if (round?.scoreBreakdown?.titleCorrect == true) "✓" else "○"} عنوان آهنگ درست · ۱ امتیاز",
+                    onClick = {
+                        round?.let {
+                            onUpdateScoreBreakdown(
+                                team.id,
+                                it.scoreBreakdown.copy(titleCorrect = !it.scoreBreakdown.titleCorrect),
+                            )
+                        }
+                    },
+                    enabled = round != null && !round.completed &&
+                        !playerState.isLoading && !playerState.isPlaying,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 GhostButton(
-                    text = "+۱",
-                    onClick = { onAwardScore(team.id, 1) },
-                    enabled = score < 3 && !playerState.isLoading && !playerState.isPlaying,
-                    modifier = Modifier.weight(1f),
+                    text = "${if (round?.scoreBreakdown?.artistCorrect == true) "✓" else "○"} هنرمند درست · ۱ امتیاز",
+                    onClick = {
+                        round?.let {
+                            onUpdateScoreBreakdown(
+                                team.id,
+                                it.scoreBreakdown.copy(artistCorrect = !it.scoreBreakdown.artistCorrect),
+                            )
+                        }
+                    },
+                    enabled = round != null && !round.completed &&
+                        !playerState.isLoading && !playerState.isPlaying,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                GhostButton(
+                    text = "${if (round?.scoreBreakdown?.excerptPerformanceCorrect == true) "✓" else "○"} اجرای درستِ بخش آهنگ · ۲ امتیاز",
+                    onClick = {
+                        round?.let {
+                            onUpdateScoreBreakdown(
+                                team.id,
+                                it.scoreBreakdown.copy(
+                                    excerptPerformanceCorrect = !it.scoreBreakdown.excerptPerformanceCorrect,
+                                ),
+                            )
+                        }
+                    },
+                    enabled = round != null && !round.completed &&
+                        !playerState.isLoading && !playerState.isPlaying,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Text(
@@ -234,8 +265,8 @@ fun RoundResultScreen(
         Spacer(Modifier.height(24.dp))
         TeamBadge(
             team = team,
-            roundNumber = round?.roundNumber ?: (session.currentRoundIndex + 1),
-            totalTurns = session.teams.size * session.totalRoundsPerTeam,
+            roundNumber = round?.let(session::roundNumberFor) ?: session.currentTeamRoundNumber,
+            totalTurns = session.totalRoundsPerTeam,
         )
         Spacer(Modifier.height(10.dp))
         ScreenHeader(title = "نتیجهٔ نوبت", subtitle = team.displayName)
@@ -275,11 +306,20 @@ fun RoundResultScreen(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "امتیاز داور: ${round?.scoreAwarded ?: 0} از ۳",
+                "امتیاز داور: ${round?.scoreAwarded ?: 0} از ۴",
                 color = RbAccentPurple,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+            round?.scoreBreakdown?.let { breakdown ->
+                Text(
+                    "عنوان ${if (breakdown.titleCorrect) "درست" else "نادرست"} · " +
+                        "هنرمند ${if (breakdown.artistCorrect) "درست" else "نادرست"} · " +
+                        "اجرا ${if (breakdown.excerptPerformanceCorrect) "درست" else "نادرست"}",
+                    color = RbTextMuted,
+                    fontSize = 12.sp,
+                )
+            }
             Text("مجموع امتیاز ${team.displayName}: $teamScore", color = RbGold, fontSize = 15.sp)
         }
 
@@ -345,6 +385,13 @@ private fun RoundHistoryCard(session: GameSession, round: Round) {
             "امتیاز داور: ${round.scoreAwarded} · مجموع تیم تا این نوبت: $teamScoreAtRound",
             color = RbGold,
             fontSize = 12.sp,
+        )
+        Text(
+            "عنوان ${if (round.scoreBreakdown.titleCorrect) "درست" else "نادرست"} · " +
+                "هنرمند ${if (round.scoreBreakdown.artistCorrect) "درست" else "نادرست"} · " +
+                "اجرا ${if (round.scoreBreakdown.excerptPerformanceCorrect) "درست" else "نادرست"}",
+            color = RbTextMuted,
+            fontSize = 11.sp,
         )
         imitator?.let {
             Text("تقلید", color = RbTextMuted, fontSize = 10.sp)

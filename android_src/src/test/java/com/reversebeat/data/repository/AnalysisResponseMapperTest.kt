@@ -46,8 +46,8 @@ class AnalysisResponseMapperTest {
 
     private fun clip(start: Float) = ClipDto(
         start_sec = start,
-        end_sec = start + 6f,
-        duration = 6f,
+        end_sec = start + 8f,
+        duration = 8f,
         confidence = 0.8f,
         vocal_energy = 0.3f,
     )

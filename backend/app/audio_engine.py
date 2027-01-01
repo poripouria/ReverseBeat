@@ -119,7 +119,7 @@ class SmartAudioAnalysis:
 
 
 class AudioEngine:
-    CLIP_DURATION = 6.0
+    CLIP_DURATION = 8.0
     MIN_SKIP_INTRO = 15.0
     MAX_SONG_POSITION = 0.75
     VOCAL_FREQ_LOW = 80.0
@@ -167,7 +167,7 @@ class AudioEngine:
                 best_clip=None,
                 alternatives=[],
                 analysis_successful=False,
-                message="Audio is shorter than the required six-second clip.",
+                message="Audio is shorter than the required eight-second clip.",
             )
 
         windows = self._find_vocal_windows(y, sr, duration)
@@ -246,7 +246,7 @@ class AudioEngine:
                 best_clip=None,
                 alternatives=[],
                 analysis_successful=False,
-                message="Audio is shorter than the required six-second clip.",
+                message="Audio is shorter than the required eight-second clip.",
             )
 
         selection = self.segment_selector.select(
@@ -295,7 +295,7 @@ class AudioEngine:
         input_path: str,
         output_path: str,
         start_sec: float = 0.0,
-        duration_sec: float = 6.0,
+        duration_sec: float = 8.0,
     ) -> tuple[int, int, int]:
         """Write the reversed clip; return its sample rate and [start, end) sample bounds."""
         y, sr = load_audio_file(input_path, mono=False)

@@ -124,8 +124,8 @@ def test_selector_uses_earliest_valid_candidate_and_exact_boundary_clips():
     assert selected.selected is not None
     assert selected.selected.onset_sec == pytest.approx(2.0, abs=0.06)
     assert selected.selected.clip_start_sec == 0.0
-    assert selected.selected.clip_end_sec == pytest.approx(6.0)
-    assert selected.selected.duration_sec == 6.0
+    assert selected.selected.clip_end_sec == pytest.approx(8.0)
+    assert selected.selected.duration_sec == 8.0
     assert len(selected.alternatives) == 1
     assert selected.alternatives[0].onset_sec == pytest.approx(8.0, abs=0.06)
 
@@ -147,7 +147,7 @@ def test_selector_uses_earliest_valid_candidate_and_exact_boundary_clips():
         )
 
 
-def test_selector_rejects_short_songs_and_near_end_clip_remains_six_seconds():
+def test_selector_rejects_short_songs_and_near_end_clip_remains_eight_seconds():
     mix, vocals, accompaniment, sample_rate = _test_audio(
         duration=16.0,
         vocals=((14.0, 15.8),),
@@ -160,9 +160,9 @@ def test_selector_rejects_short_songs_and_near_end_clip_remains_six_seconds():
         instrumental_stem=accompaniment,
     )
     assert selection.selected is not None
-    assert selection.selected.clip_start_sec == pytest.approx(10.0)
+    assert selection.selected.clip_start_sec == pytest.approx(8.0)
     assert selection.selected.clip_end_sec == pytest.approx(16.0)
-    assert selection.selected.duration_sec == 6.0
+    assert selection.selected.duration_sec == 8.0
 
     short_mix, short_vocals, short_instrumental, sample_rate = _test_audio(
         duration=5.9,
@@ -199,7 +199,7 @@ def test_engine_preserves_api_shape_and_never_reports_uncalibrated_score_as_conf
     result = engine.analyze_and_find_best_clip(str(audio_path), "job")
     assert result.best_clip is not None
     assert result.best_clip.start_sec == pytest.approx(0.0)
-    assert result.best_clip.end_sec == pytest.approx(6.0)
+    assert result.best_clip.end_sec == pytest.approx(8.0)
     assert result.best_clip.confidence == 0.0
     assert result.best_clip.singing_score is not None
     assert result.best_clip.quality_score is not None
@@ -209,7 +209,7 @@ def test_engine_preserves_api_shape_and_never_reports_uncalibrated_score_as_conf
 
     retry = engine.analyze_and_find_best_clip(str(audio_path), "job", candidate_index=1)
     assert retry.best_clip is not None
-    assert retry.best_clip.start_sec == pytest.approx(5.0, abs=0.06)
+    assert retry.best_clip.start_sec == pytest.approx(4.0, abs=0.06)
 
 
 def test_model_loader_rejects_unverified_or_missing_local_weights(tmp_path):

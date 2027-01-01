@@ -10,6 +10,7 @@ import com.reversebeat.data.remote.AudioApiService
 import com.reversebeat.data.remote.ClipDto
 import com.reversebeat.domain.model.AnalysisResult
 import com.reversebeat.domain.model.ClipInfo
+import com.reversebeat.domain.model.GameRules
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,7 +55,7 @@ class AudioRepository @Inject constructor(
     suspend fun clipAndReverse(
         uri: Uri,
         startSec: Float,
-        durationSec: Float = 6f,
+        durationSec: Float = GameRules.CHALLENGE_CLIP_DURATION_SEC,
     ): String = withContext(Dispatchers.IO) {
         val tempFile = copyUriToTempFile(uri)
         try {
@@ -73,7 +74,7 @@ class AudioRepository @Inject constructor(
     suspend fun previewClip(
         uri: Uri,
         startSec: Float,
-        durationSec: Float = 6f,
+        durationSec: Float = GameRules.CHALLENGE_CLIP_DURATION_SEC,
     ): String = withContext(Dispatchers.IO) {
         val inputFile = copyUriToTempFile(uri)
         val outFile = File(cacheDir, "preview_${UUID.randomUUID().toString().take(8)}.wav")
@@ -102,7 +103,7 @@ class AudioRepository @Inject constructor(
     suspend fun localClipAndReverse(
         uri: Uri,
         startSec: Float,
-        durationSec: Float = 6f,
+        durationSec: Float = GameRules.CHALLENGE_CLIP_DURATION_SEC,
     ): String = withContext(Dispatchers.IO) {
         val inputFile = copyUriToTempFile(uri)
         val outFile = File(cacheDir, "local_reversed_${UUID.randomUUID().toString().take(8)}.wav")
@@ -117,7 +118,7 @@ class AudioRepository @Inject constructor(
     suspend fun localClipAndReverseRaw(
         uri: Uri,
         startSec: Float,
-        durationSec: Float = 6f,
+        durationSec: Float = GameRules.CHALLENGE_CLIP_DURATION_SEC,
     ): String = withContext(Dispatchers.IO) {
         val inputFile = copyUriToTempFile(uri)
         val outFile = File(cacheDir, "local_reversed_raw_${UUID.randomUUID().toString().take(8)}.wav")

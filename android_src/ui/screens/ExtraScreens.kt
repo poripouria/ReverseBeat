@@ -221,7 +221,6 @@ fun Player2GuessScreen(
     totalTurns: Int,
     imitator: Player,
     guesser: Player,
-    guessTimer: Int,
     playerState: AudioPlayerState,
     songAnswer: String,
     artistAnswer: String,
@@ -312,9 +311,9 @@ fun Player2GuessScreen(
 
         Spacer(Modifier.height(12.dp))
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("شمارش ۳۰ ثانیه‌ای", color = RbTextPrimary, fontWeight = FontWeight.Medium)
+            Text("زمان حدس", color = RbTextPrimary, fontWeight = FontWeight.Medium)
             Text(
-                "زمان فعلی: ${guessTimer}s · پایان شمارش حدس را خودکار ثبت نمی‌کند.",
+                "محدودیت زمانی توسط داور مدیریت می‌شود؛ پس از آماده‌شدن، حدس را ثبت کنید.",
                 color = RbTextMuted,
                 fontSize = 12.sp,
             )
@@ -393,8 +392,8 @@ fun TeamTurnTransitionScreen(
     ) {
         TeamBadge(
             team = team,
-            roundNumber = session.currentRoundIndex + 1,
-            totalTurns = session.teams.size * session.totalRoundsPerTeam,
+            roundNumber = session.currentTeamRoundNumber,
+            totalTurns = session.totalRoundsPerTeam,
         )
         Spacer(Modifier.height(12.dp))
         ScreenHeader(
@@ -433,13 +432,23 @@ fun TutorialScreen(onBack: () -> Unit) {
         GlassCard {
             Text("1) بازیکنان را اضافه کنید و یک داور انتخاب کنید.", color = RbTextPrimary, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
-            Text("2) تیم‌ها را بسازید و برای هر تیم یک آهنگ انتخاب کنید.", color = RbTextPrimary, fontSize = 14.sp)
+            Text(
+                "2) تیم‌ها را بسازید، ۲، ۴ یا ۶ دور انتخاب کنید و برای هر تیم یک آهنگ بردارید؛ " +
+                    "هر دور پس از بازی همهٔ تیم‌ها کامل می‌شود.",
+                color = RbTextPrimary,
+                fontSize = 14.sp,
+            )
             Spacer(Modifier.height(8.dp))
             Text("3) در هر نوبت، نسخهٔ ریورس‌شده برای بازیکنِ مسئول تقلید پخش می‌شود.", color = RbTextPrimary, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
             Text("4) بازیکنِ مسئول تقلید صدا را ضبط می‌کند؛ سیستم دوباره آن را ریورس می‌کند.", color = RbTextPrimary, fontSize = 14.sp)
             Spacer(Modifier.height(8.dp))
-            Text("5) هم‌تیمی او آهنگ/آرتیست را حدس می‌زند و داور امتیاز می‌دهد.", color = RbTextPrimary, fontSize = 14.sp)
+            Text(
+                "5) هم‌تیمی او عنوان و هنرمند را حدس می‌زند؛ زمان حدس با داور است. " +
+                    "داور برای عنوان ۱، هنرمند ۱ و اجرای درست بخش ۲ امتیاز ثبت می‌کند.",
+                color = RbTextPrimary,
+                fontSize = 14.sp,
+            )
             Spacer(Modifier.height(8.dp))
             Text("6) در نوبت بعدی همان تیم، دو بازیکن نقش‌هایشان را جابه‌جا می‌کنند.", color = RbTextPrimary, fontSize = 14.sp)
         }

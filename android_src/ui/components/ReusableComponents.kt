@@ -158,9 +158,9 @@ fun ScreenHeader(title: String, subtitle: String) {
 fun TeamBadge(team: Team, roundNumber: Int? = null, totalTurns: Int? = null) {
     val color = TeamColors[team.color] ?: RbAccentPurple
     val roundLabel = when {
-        roundNumber != null && totalTurns != null -> "نوبت $roundNumber از $totalTurns"
-        roundNumber != null -> "راند $roundNumber"
-        else -> "راند"
+        roundNumber != null && totalTurns != null -> "دور $roundNumber از $totalTurns"
+        roundNumber != null -> "دور $roundNumber"
+        else -> "دور"
     }
     Box(
         modifier = Modifier

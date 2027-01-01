@@ -125,19 +125,19 @@ def test_extract_samples_is_exact_for_mono_and_stereo_and_rejects_bad_bounds():
         engine._extract_samples(source, 8000, float("nan"), 0.5)
 
 
-def test_clip_and_reverse_writes_exact_six_second_stereo_wav(tmp_path):
+def test_clip_and_reverse_writes_exact_eight_second_stereo_wav(tmp_path):
     input_path = tmp_path / "input.wav"
     output_path = tmp_path / "reversed.wav"
-    original, sample_rate = _write_test_audio(input_path, sample_rate=8000, duration=8.0)
+    original, sample_rate = _write_test_audio(input_path, sample_rate=8000, duration=10.0)
 
-    AudioEngine().clip_and_reverse(input_path, output_path, start_sec=1.0, duration_sec=6.0)
+    AudioEngine().clip_and_reverse(input_path, output_path, start_sec=1.0, duration_sec=8.0)
     result, result_rate = sf.read(output_path, dtype="float32", always_2d=True)
 
-    expected = original[sample_rate : 7 * sample_rate][::-1]
+    expected = original[sample_rate : 9 * sample_rate][::-1]
     peak = np.max(np.abs(expected))
     expected = expected * (10 ** (-3 / 20) / peak)
     assert result_rate == sample_rate
-    assert result.shape == (6 * sample_rate, 2)
+    assert result.shape == (8 * sample_rate, 2)
     np.testing.assert_allclose(result, expected, atol=2e-4)
 
 
@@ -182,4 +182,4 @@ def test_heuristic_scores_are_not_reported_as_confidence(tmp_path):
     assert "manual" in result.message.lower()
     if result.best_clip is not None:
         assert result.best_clip.confidence == 0.0
-        assert result.best_clip.end_sec - result.best_clip.start_sec == pytest.approx(6.0)
+        assert result.best_clip.end_sec - result.best_clip.start_sec == pytest.approx(8.0)

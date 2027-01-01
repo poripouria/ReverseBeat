@@ -13,7 +13,7 @@ from app.vocal_separator import VocalModelUnavailableError
 client = TestClient(main.app)
 
 
-def _wav_bytes(duration=8.0, sample_rate=8000):
+def _wav_bytes(duration=12.0, sample_rate=8000):
     time = np.arange(round(duration * sample_rate), dtype=np.float32) / sample_rate
     audio = np.stack(
         [
@@ -30,7 +30,7 @@ def _wav_bytes(duration=8.0, sample_rate=8000):
 def test_clip_endpoint_returns_exact_duration_and_cleans_temporary_files():
     response = client.post(
         "/clip-and-reverse",
-        params={"start_sec": 1.0, "duration_sec": 6.0},
+        params={"start_sec": 1.0, "duration_sec": 8.0},
         files={"file": ("test.wav", _wav_bytes(), "audio/wav")},
     )
 
@@ -38,11 +38,11 @@ def test_clip_endpoint_returns_exact_duration_and_cleans_temporary_files():
     assert response.headers["content-type"] == "audio/wav"
     assert response.headers["x-original-sample-rate"] == "8000"
     assert response.headers["x-clip-start-sample"] == "8000"
-    assert response.headers["x-clip-end-sample-exclusive"] == "56000"
+    assert response.headers["x-clip-end-sample-exclusive"] == "72000"
     assert float(response.headers["x-clip-start-seconds"]) == 1.0
-    assert float(response.headers["x-clip-end-seconds"]) == 7.0
+    assert float(response.headers["x-clip-end-seconds"]) == 9.0
     sample_data, sample_rate = sf.read(io.BytesIO(response.content), always_2d=True)
-    assert sample_data.shape == (sample_rate * 6, 2)
+    assert sample_data.shape == (sample_rate * 8, 2)
     job_id = response.headers["x-job-id"]
     assert not list(main.TEMP_DIR.glob(f"*{job_id}*"))
 
@@ -51,14 +51,14 @@ def test_clip_endpoint_rejects_out_of_range_and_nonfinite_timestamps():
     payload = _wav_bytes()
     response = client.post(
         "/clip-and-reverse",
-        params={"start_sec": 3.0, "duration_sec": 6.0},
+        params={"start_sec": 5.0, "duration_sec": 8.0},
         files={"file": ("test.wav", payload, "audio/wav")},
     )
     assert response.status_code == 422
 
     response = client.post(
         "/clip-and-reverse",
-        params={"start_sec": "nan", "duration_sec": 6.0},
+        params={"start_sec": "nan", "duration_sec": 8.0},
         files={"file": ("test.wav", payload, "audio/wav")},
     )
     assert response.status_code == 422
@@ -128,7 +128,7 @@ def test_separation_endpoint_streams_metadata_and_cleans_artifacts(monkeypatch):
     monkeypatch.setattr(main, "vocal_separator", TestSeparator())
     response = client.post(
         "/separate-vocals",
-        files={"file": ("song.wav", _wav_bytes(), "audio/wav")},
+        files={"file": ("song.wav", _wav_bytes(duration=8.0), "audio/wav")},
     )
 
     assert response.status_code == 200

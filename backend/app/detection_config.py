@@ -19,7 +19,7 @@ class DetectionConfig:
     minimum_vocal_to_instrument_ratio: float = 0.15
     minimum_quality_score: float = 0.55
     minimum_alternative_distance_sec: float = 6.0
-    clip_duration_sec: float = 6.0
+    clip_duration_sec: float = 8.0
     maximum_candidates: int = 4
 
     def __post_init__(self) -> None:

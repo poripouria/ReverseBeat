@@ -24,8 +24,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.AlertDialog
@@ -77,7 +81,10 @@ import com.reversebeat.ui.screens.ScoringScreen
 import com.reversebeat.ui.screens.SongSelectionScreen
 import com.reversebeat.ui.screens.TeamTurnTransitionScreen
 import com.reversebeat.ui.screens.TutorialScreen
+import com.reversebeat.ui.components.GhostButton
+import com.reversebeat.ui.components.PrimaryButton
 import com.reversebeat.ui.theme.RbBackground
+import com.reversebeat.ui.theme.RbTextPrimary
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -112,13 +119,12 @@ fun ReverseBeatRoot() {
     var setupStackCleared by rememberSaveable(session.id) { mutableStateOf(false) }
     var showInterruptionDialog by rememberSaveable(session.id) { mutableStateOf(false) }
     var showEndGameConfirmation by rememberSaveable(session.id) { mutableStateOf(false) }
-    val roundNumber = session.currentRound?.roundNumber ?: (session.currentRoundIndex + 1)
+    val roundNumber = session.currentTeamRoundNumber
     val songSelection by viewModel.songSelection.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     val recordingState by viewModel.recordingState.collectAsState()
     val processingState by viewModel.processingState.collectAsState()
     val countdown by viewModel.countdown.collectAsState()
-    val guessTimer by viewModel.guessTimer.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
     val hostActivity = LocalContext.current as? Activity
@@ -181,6 +187,12 @@ fun ReverseBeatRoot() {
     }
 
     val activeGameplay = session.hasStartedGameplay && session.phase !is GamePhase.GameOver
+    val invalidActiveTurn = session.hasStartedGameplay && !session.isGameplayRouteResolvable
+    val canRecoverConfirmedSelection = session.rounds.isEmpty() &&
+        session.isCurrentTurnResolvable &&
+        songSelection.selectedSong != null &&
+        songSelection.selectedClip != null &&
+        songSelection.isClipConfirmed
     val editableSetupBack = session.isSetupEditable &&
         (currentRoute == Screen.Players.route || currentRoute == Screen.Lobby.route ||
             currentRoute == Screen.SongSelect.route)
@@ -206,6 +218,30 @@ fun ReverseBeatRoot() {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        if (invalidActiveTurn) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(RbBackground)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "وضعیت این نوبت معتبر نیست. انتخاب آهنگ و کلیپ تأییدشده حفظ شده است.",
+                    color = RbTextPrimary,
+                    textAlign = TextAlign.Center,
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
+                if (canRecoverConfirmedSelection) {
+                    PrimaryButton(
+                        "بازگشت به آهنگ و کلیپ تأییدشده",
+                        onClick = { viewModel.recoverToConfirmedSongSelection() },
+                    )
+                }
+                GhostButton("بازنشانی بازی", onClick = viewModel::resetGame)
+            }
+        } else {
         NavHost(
             navController = navController,
             startDestination = Screen.Home.route,
@@ -250,6 +286,7 @@ fun ReverseBeatRoot() {
                     session = session,
                     onBackToSetup = viewModel::returnToPlayerRegistration,
                     onSetJudgeMode = viewModel::setJudgeSelectionMode,
+                    onSetRoundsPerTeam = viewModel::setRoundsPerTeam,
                     onStartGame = { viewModel.startGameFromLobby() },
                 )
             }
@@ -271,7 +308,7 @@ fun ReverseBeatRoot() {
                     judgeSelectionMode = session.judgeSelectionMode,
                     selectedJudgeId = session.currentJudgePlayerId,
                     roundNumber = roundNumber,
-                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    totalTurns = session.totalRoundsPerTeam,
                     selection = songSelection,
                     processingState = processingState,
                     playerState = playerState,
@@ -298,7 +335,7 @@ fun ReverseBeatRoot() {
                 PlayForPlayer1Screen(
                     team = team,
                     roundNumber = roundNumber,
-                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    totalTurns = session.totalRoundsPerTeam,
                     imitator = checkNotNull(session.currentImitator),
                     guesser = checkNotNull(session.currentGuesser),
                     playerState = playerState,
@@ -313,11 +350,11 @@ fun ReverseBeatRoot() {
             }
 
             composable(Screen.ImitatorHandoff.route) {
-                val phase = session.phase as GamePhase.ImitatorHandoff
+                val phase = session.phase as? GamePhase.ImitatorHandoff ?: return@composable
                 RoleHandoffScreen(
                     team = phase.team,
-                    roundNumber = phase.round,
-                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    roundNumber = roundNumber,
+                    totalTurns = session.totalRoundsPerTeam,
                     player = checkNotNull(session.currentImitator),
                     role = "نقش تقلیدکننده",
                     instruction = "گوشی را فقط پس از آماده‌شدن به این بازیکن بدهید. " +
@@ -374,7 +411,7 @@ fun ReverseBeatRoot() {
                 RecordingScreen(
                     team = team,
                     roundNumber = roundNumber,
-                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    totalTurns = session.totalRoundsPerTeam,
                     player = checkNotNull(session.currentImitator),
                     guesser = checkNotNull(session.currentGuesser),
                     countdown = countdown,
@@ -415,11 +452,11 @@ fun ReverseBeatRoot() {
             }
 
             composable(Screen.GuesserHandoff.route) {
-                val phase = session.phase as GamePhase.GuesserHandoff
+                val phase = session.phase as? GamePhase.GuesserHandoff ?: return@composable
                 RoleHandoffScreen(
                     team = phase.team,
-                    roundNumber = phase.round,
-                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    roundNumber = roundNumber,
+                    totalTurns = session.totalRoundsPerTeam,
                     player = checkNotNull(session.currentGuesser),
                     role = "نقش حدس‌زن",
                     instruction = "گوشی را به حدس‌زن بدهید. نام آهنگ و هنرمند تا زمان ثبت حدس پنهان است.",
@@ -436,10 +473,9 @@ fun ReverseBeatRoot() {
                 Player2GuessScreen(
                     team = team,
                     roundNumber = roundNumber,
-                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    totalTurns = session.totalRoundsPerTeam,
                     imitator = checkNotNull(session.currentImitator),
                     guesser = checkNotNull(session.currentGuesser),
-                    guessTimer = guessTimer,
                     playerState = playerState,
                     songAnswer = songAnswer,
                     artistAnswer = artistAnswer,
@@ -453,14 +489,14 @@ fun ReverseBeatRoot() {
             }
 
             composable(Screen.JudgeHandoff.route) {
-                val phase = session.phase as GamePhase.JudgeHandoff
+                val phase = session.phase as? GamePhase.JudgeHandoff ?: return@composable
                 val judge = checkNotNull(
                     session.currentRound?.judgePlayerId?.let(session::playerById),
                 )
                 RoleHandoffScreen(
                     team = phase.team,
-                    roundNumber = phase.round,
-                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    roundNumber = roundNumber,
+                    totalTurns = session.totalRoundsPerTeam,
                     player = judge,
                     role = "نقش داور",
                     instruction = "حدس ثبت شده است. داور باید پاسخ را با آهنگ اصلی بررسی کند و امتیاز نوبت را انتخاب کند.",
@@ -473,7 +509,7 @@ fun ReverseBeatRoot() {
                 ScoringScreen(
                     session = session,
                     playerState = playerState,
-                    onAwardScore = viewModel::awardScore,
+                    onUpdateScoreBreakdown = viewModel::updateScoreBreakdown,
                     onPlayOriginal = viewModel::playOriginalClip,
                     onPausePlayback = viewModel::pausePlayback,
                     onResumePlayback = viewModel::resumePlayback,
@@ -507,8 +543,9 @@ fun ReverseBeatRoot() {
                 TutorialScreen(onBack = { navController.popBackStack() })
             }
         }
+        }
 
-        if (activeGameplay) {
+        if (activeGameplay && !invalidActiveTurn) {
             TextButton(
                 onClick = { showInterruptionDialog = true },
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),

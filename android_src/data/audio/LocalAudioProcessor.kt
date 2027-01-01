@@ -13,6 +13,7 @@ import android.util.Log
 import com.reversebeat.BuildConfig
 import com.reversebeat.domain.model.AnalysisResult
 import com.reversebeat.domain.model.ClipInfo
+import com.reversebeat.domain.model.GameRules
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -24,7 +25,7 @@ import kotlin.math.roundToLong
 
 object LocalAudioProcessor {
 
-    private const val DEFAULT_CLIP_DURATION_SEC = 6f
+    private const val DEFAULT_CLIP_DURATION_SEC = GameRules.CHALLENGE_CLIP_DURATION_SEC
     private const val MAX_ANALYSIS_DURATION_SEC = 4f * 60f
     private const val MAX_INITIAL_PTS_GAP_SEC = 0.25f
     private const val MP3_DECODE_CONTEXT_US = 250_000L
@@ -56,7 +57,7 @@ object LocalAudioProcessor {
         inputFile: File,
         outputFile: File,
         startSec: Float,
-        durationSec: Float = 6f,
+        durationSec: Float = DEFAULT_CLIP_DURATION_SEC,
     ) {
         val data = decodeToPcm(inputFile, startSec, durationSec)
         val reversed = reversePcm(data.pcm, data.channels)
@@ -72,7 +73,7 @@ object LocalAudioProcessor {
         inputFile: File,
         outputFile: File,
         startSec: Float,
-        durationSec: Float = 6f,
+        durationSec: Float = DEFAULT_CLIP_DURATION_SEC,
     ) {
         val data = decodeToPcm(inputFile, startSec, durationSec)
         val reversed = reversePcm(data.pcm, data.channels)
@@ -88,7 +89,7 @@ object LocalAudioProcessor {
         inputFile: File,
         outputFile: File,
         startSec: Float,
-        durationSec: Float = 6f,
+        durationSec: Float = DEFAULT_CLIP_DURATION_SEC,
     ) {
         val data = decodeToPcm(inputFile, startSec, durationSec)
         val normalized = normalizePcm(data.pcm)
@@ -105,10 +106,10 @@ object LocalAudioProcessor {
     ): AnalysisResult {
         val (_, durationFromMeta) = readAudioMeta(inputFile)
         require(clipDurationSec.isFinite() && clipDurationSec == DEFAULT_CLIP_DURATION_SEC) {
-            "Game clips must be exactly six seconds"
+            "Game clips must be exactly eight seconds"
         }
         require(durationFromMeta >= clipDurationSec) {
-            "Audio is shorter than the required six-second clip"
+            "Audio is shorter than the required eight-second clip"
         }
         val durationSec = durationFromMeta
         val maxStartSec = (durationSec - clipDurationSec).coerceAtLeast(0f)
@@ -147,11 +148,11 @@ object LocalAudioProcessor {
         clipDurationSec: Float = DEFAULT_CLIP_DURATION_SEC,
     ): AnalysisResult {
         require(clipDurationSec.isFinite() && clipDurationSec == DEFAULT_CLIP_DURATION_SEC) {
-            "Game clips must be exactly six seconds"
+            "Game clips must be exactly eight seconds"
         }
         val (_, durationFromMeta) = readAudioMeta(inputFile)
         require(durationFromMeta >= clipDurationSec) {
-            "Audio is shorter than the required six-second clip"
+            "Audio is shorter than the required eight-second clip"
         }
         val maxDecodeDuration = durationFromMeta.coerceAtMost(MAX_ANALYSIS_DURATION_SEC)
         val data = decodeToPcm(
@@ -177,7 +178,7 @@ object LocalAudioProcessor {
         val clipFrames = (clipDurationSec * sampleRate).toInt()
         val maxStartFrame = decodedFrames - clipFrames
         require(maxStartFrame >= 0) {
-            "Decoded audio is shorter than the required six-second clip"
+            "Decoded audio is shorter than the required eight-second clip"
         }
 
         val searchStartFrame = maxOf(

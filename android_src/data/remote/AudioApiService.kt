@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 package com.reversebeat.data.remote
 
+import com.reversebeat.domain.model.GameRules
 import okhttp3.MultipartBody
 import okhttp3.ResponseBody
 import retrofit2.http.*
@@ -21,7 +22,7 @@ interface AudioApiService {
     suspend fun clipAndReverse(
         @Part file: MultipartBody.Part,
         @Query("start_sec") startSec: Float,
-        @Query("duration_sec") durationSec: Float = 6.0f,
+        @Query("duration_sec") durationSec: Float = GameRules.CHALLENGE_CLIP_DURATION_SEC,
     ): ResponseBody
 
     @Multipart
@@ -47,7 +48,7 @@ data class AnalysisResponse(
 data class ClipDto(
     val start_sec: Float,
     val end_sec: Float,
-    val duration: Float = 6f,
+    val duration: Float = GameRules.CHALLENGE_CLIP_DURATION_SEC,
     val confidence: Float,
     val vocal_energy: Float,
     val singing_score: Float? = null,

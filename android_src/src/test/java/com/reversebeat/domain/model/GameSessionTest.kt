@@ -71,8 +71,12 @@ class GameSessionTest {
             players = players,
             teams = listOf(teamA, teamB),
             rounds = listOf(
-                round(teamA, 1, completed = true).copy(scoreAwarded = 2),
-                round(teamB, 2, completed = true).copy(scoreAwarded = 2),
+                round(teamA, 1, completed = true).copy(
+                    scoreBreakdown = RoundScoreBreakdown(titleCorrect = true, artistCorrect = true),
+                ),
+                round(teamB, 2, completed = true).copy(
+                    scoreBreakdown = RoundScoreBreakdown(titleCorrect = true, artistCorrect = true),
+                ),
             ),
         )
 
@@ -103,6 +107,20 @@ class GameSessionTest {
     }
 
     @Test
+    fun gameplayRoutesRequireResolvableTeamsAndTheActiveRound() {
+        val setup = GameSession(
+            id = "route-state",
+            players = players,
+            teams = listOf(teamA, teamB),
+            phase = GamePhase.JudgeHandoff(teamA, 1),
+        )
+
+        assertTrue(setup.isCurrentTurnResolvable)
+        assertFalse(setup.isGameplayRouteResolvable)
+        assertFalse(setup.copy(currentTeamIndex = 4).isCurrentTurnResolvable)
+    }
+
+    @Test
     fun finishingTheLastPendingTurnCompletesThePlannedGame() {
         val finalTurn = round(teamA, 3, completed = false)
         val rounds = listOf(
@@ -119,12 +137,78 @@ class GameSessionTest {
             teams = listOf(teamA, teamB),
             rounds = rounds,
             currentRoundIndex = 2,
+            totalRoundsPerTeam = 3,
         )
 
         assertFalse(session.isGameOver)
         assertTrue(session.willBeGameOverAfterCompleting(finalTurn))
         val otherTeamStillHasATurn = session.copy(rounds = rounds.dropLast(1))
         assertFalse(otherTeamStillHasATurn.willBeGameOverAfterCompleting(finalTurn))
+    }
+
+    @Test
+    fun gameCycleAdvancesOnlyAfterEveryTeamCompletesItsTurn() {
+        val teamACompleted = sessionWithRounds(completedTurns = mapOf(1 to 1))
+        assertEquals(0, teamACompleted.completedGameRounds)
+        assertEquals(1, teamACompleted.currentTeamRoundNumber)
+
+        val wholeCycleCompleted = sessionWithRounds(completedTurns = mapOf(1 to 1, 2 to 1))
+        assertEquals(1, wholeCycleCompleted.completedGameRounds)
+        assertEquals(2, wholeCycleCompleted.currentTeamRoundNumber)
+    }
+
+    @Test
+    fun everySupportedGameLengthCompletesOnlyAfterThatManyTurnsPerTeam() {
+        for (roundsPerTeam in GameRules.roundsPerTeamOptions) {
+            val turns = listOf(teamA, teamB).flatMap { team ->
+                (1..roundsPerTeam).map { number -> round(team, number, completed = true) }
+            }
+            val complete = GameSession(
+                id = "length-$roundsPerTeam",
+                players = players,
+                teams = listOf(teamA, teamB),
+                rounds = turns,
+                totalRoundsPerTeam = roundsPerTeam,
+            )
+
+            assertTrue(complete.isGameOver)
+            assertFalse(complete.copy(rounds = turns.dropLast(1)).isGameOver)
+        }
+    }
+
+    @Test
+    fun lobbyRejectsUnsupportedCycleLengths() {
+        val validLobby = GameSession(
+            id = "valid-lobby",
+            players = listOf(
+                players[0].copy(color = PlayerColor.Purple),
+                players[1].copy(color = PlayerColor.Cyan),
+                players[2].copy(color = PlayerColor.Purple),
+                players[3].copy(color = PlayerColor.Cyan),
+            ),
+            teams = listOf(teamA, teamB),
+            phase = GamePhase.Lobby,
+        )
+
+        assertTrue(validLobby.isLobbyValid)
+        assertFalse(validLobby.copy(totalRoundsPerTeam = 3).isLobbyValid)
+    }
+
+    @Test
+    fun judgeCriteriaDeriveAllScoresFromZeroThroughFour() {
+        for (mask in 0..7) {
+            val breakdown = RoundScoreBreakdown(
+                artistCorrect = (mask and 1) != 0,
+                titleCorrect = (mask and 2) != 0,
+                excerptPerformanceCorrect = (mask and 4) != 0,
+            )
+            val expected = (if ((mask and 1) != 0) 1 else 0) +
+                (if ((mask and 2) != 0) 1 else 0) +
+                (if ((mask and 4) != 0) 2 else 0)
+
+            assertEquals(expected, round(teamA, 1, completed = false)
+                .copy(scoreBreakdown = breakdown).scoreAwarded)
+        }
     }
 
     @Test

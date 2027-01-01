@@ -26,9 +26,9 @@ class ClipSelectionRulesTest {
         val atEnd = ClipSelectionRules.reposition(original, 100f, 30f)!!
 
         assertEquals(0f, atBeginning.startSec)
-        assertEquals(6f, atBeginning.endSec)
-        assertEquals(6f, atBeginning.durationSec)
-        assertEquals(24f, atEnd.startSec)
+        assertEquals(8f, atBeginning.endSec)
+        assertEquals(8f, atBeginning.durationSec)
+        assertEquals(22f, atEnd.startSec)
         assertEquals(30f, atEnd.endSec)
         assertEquals(original.durationSec, atEnd.durationSec)
         assertTrue(ClipSelectionRules.isValid(atEnd, 30f))
@@ -39,6 +39,7 @@ class ClipSelectionRulesTest {
         assertNull(ClipSelectionRules.reposition(clip(0f), 1f, 5f))
         assertNull(ClipSelectionRules.reposition(clip(0f), Float.NaN, 20f))
         assertFalse(ClipSelectionRules.isValid(clip(14f), 19f))
+        assertFalse(ClipSelectionRules.isValid(clip(0f).copy(durationSec = 6f), 30f))
         assertFalse(
             ClipSelectionRules.isValid(
                 clip(0f).copy(durationSec = Float.NaN),
@@ -56,8 +57,8 @@ class ClipSelectionRulesTest {
 
     private fun clip(start: Float) = ClipInfo(
         startSec = start,
-        endSec = start + 6f,
-        durationSec = 6f,
+        endSec = start + 8f,
+        durationSec = 8f,
         confidence = 0f,
         vocalEnergy = 0f,
     )

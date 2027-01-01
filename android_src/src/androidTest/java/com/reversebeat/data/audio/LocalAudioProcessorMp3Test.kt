@@ -57,20 +57,20 @@ class LocalAudioProcessorMp3Test {
             val useCase = ClipAndReverseUseCase(
                 AudioRepository(context, UnusedAudioApiService),
             )
-            for (startSec in listOf(0f, 1f, 4f)) {
+            for (startSec in listOf(0f, 1f, 2f)) {
                 val decoded = LocalAudioProcessor.decodeToPcm(
                     file = input,
                     startSec = startSec,
-                    maxDurationSec = 6f,
+                    maxDurationSec = 8f,
                 )
-                assertEquals(6L * decoded.sampleRate, decoded.mappedFrameCount.toLong())
+                assertEquals(8L * decoded.sampleRate, decoded.mappedFrameCount.toLong())
                 assertEquals(0, decoded.firstMappedFrame)
-                assertEquals(6L * decoded.sampleRate - 1, decoded.lastMappedFrame?.toLong())
+                assertEquals(8L * decoded.sampleRate - 1, decoded.lastMappedFrame?.toLong())
 
                 val outputPath = useCase(
                     songUri = Uri.fromFile(input),
                     startSec = startSec,
-                    durationSec = 6f,
+                    durationSec = 8f,
                 )
                 val output = File(outputPath)
                 try {
@@ -86,7 +86,7 @@ class LocalAudioProcessorMp3Test {
                         assertEquals(2, channels)
                         assertEquals(sourceRate, sampleRate)
                         assertEquals(16, bitsPerSample)
-                        assertEquals(6L * sampleRate, dataBytes / (channels * 2).toLong())
+                        assertEquals(8L * sampleRate, dataBytes / (channels * 2).toLong())
                         assertEquals(0, dataBytes % (channels * 2))
 
                         val pcm = ByteArray(dataBytes)

@@ -28,5 +28,5 @@ Download the APK from the GitHub Releases page and install it on your Android de
 
 - This release is intended for Android devices.
 - If your browser warns about APK files, keep the download only if you trust the release source.
-- Game audio clips are six seconds; vocal separation and backend setup are documented in [backend/README.md](./backend/README.md).
+- Game audio clips are eight seconds. A game has 2, 4, or 6 complete team cycles; each judge score is based on title (1), artist (1), and excerpt performance (2). Guess timing is managed by the judge. Vocal separation and backend setup are documented in [backend/README.md](./backend/README.md).
 - Song suggestions are generated locally using an uncalibrated heuristic and require manual review.

@@ -68,11 +68,7 @@ class GameViewModel @Inject constructor(
     private val _countdown = MutableStateFlow(0)
     val countdown: StateFlow<Int> = _countdown.asStateFlow()
 
-    private val _guessTimer = MutableStateFlow(30)
-    val guessTimer: StateFlow<Int> = _guessTimer.asStateFlow()
-
     private var countdownJob: Job? = null
-    private var guessTimerJob: Job? = null
     private var analysisJob: Job? = null
     private var previewJob: Job? = null
     private var roundPreparationJob: Job? = null
@@ -149,6 +145,16 @@ class GameViewModel @Inject constructor(
         )
     }
 
+    fun setRoundsPerTeam(rounds: Int) {
+        val session = _gameSession.value
+        if (
+            session.phase !is GamePhase.Lobby ||
+            !session.isSetupEditable ||
+            rounds !in GameRules.roundsPerTeamOptions
+        ) return
+        _gameSession.value = session.copy(totalRoundsPerTeam = rounds)
+    }
+
     fun setJudgeSelectionMode(mode: JudgeSelectionMode) {
         val session = _gameSession.value
         if (!session.isSetupEditable || session.players.size % 2 == 1) return
@@ -212,23 +218,25 @@ class GameViewModel @Inject constructor(
 
     fun selectTurnJudge(playerId: String) {
         val session = _gameSession.value
+        val activeTeam = session.currentTeamOrNull ?: return
         if (session.phase !is GamePhase.SongSelection ||
             session.players.size % 2 == 1 ||
             session.judgeSelectionMode != JudgeSelectionMode.MutualAgreement ||
-            session.eligibleJudgesFor(session.currentTeam).none { it.id == playerId }
+            session.eligibleJudgesFor(activeTeam).none { it.id == playerId }
         ) return
         _gameSession.value = session.copy(currentJudgePlayerId = playerId)
     }
 
     fun selectRandomTurnJudge(): Boolean {
         val session = _gameSession.value
+        val activeTeam = session.currentTeamOrNull ?: return false
         if (session.phase !is GamePhase.SongSelection ||
             session.players.size % 2 == 1 ||
             session.judgeSelectionMode != JudgeSelectionMode.Random
         ) return false
         val selected = GameSetupRules.randomEligibleJudge(
             players = session.players,
-            activeTeam = session.currentTeam,
+            activeTeam = activeTeam,
         ) ?: return false
         _gameSession.value = session.copy(currentJudgePlayerId = selected.id)
         return true
@@ -255,6 +263,30 @@ class GameViewModel @Inject constructor(
         if (session.phase !is GamePhase.Lobby || !session.isLobbyValid) return false
         _gameSession.value = session.copy(
             currentJudgePlayerId = null,
+            phase = GamePhase.SongSelection,
+        )
+        return true
+    }
+
+    fun recoverToConfirmedSongSelection(): Boolean {
+        val session = _gameSession.value
+        val selection = _songSelection.value
+        if (
+            session.rounds.isNotEmpty() ||
+            !session.isLobbyValid ||
+            !session.isCurrentTurnResolvable ||
+            selection.selectedSong == null ||
+            selection.selectedClip == null ||
+            !selection.isClipConfirmed
+        ) return false
+
+        roundPreparationJob?.cancel()
+        roundPreparationJob = null
+        stopPlayback()
+        stopPreview()
+        _processingState.value = UiState.Idle
+        _gameSession.value = session.copy(
+            currentRoundIndex = 0,
             phase = GamePhase.SongSelection,
         )
         return true
@@ -539,16 +571,22 @@ class GameViewModel @Inject constructor(
         val analysis = (selection.analysisState as? UiState.Success)?.data ?: return
         if (
             session.phase !is GamePhase.SongSelection ||
-            session.teams.isEmpty() ||
+            !session.isCurrentTurnResolvable ||
+            session.totalRoundsPerTeam !in GameRules.roundsPerTeamOptions ||
+            session.currentTeamOrNull?.let { team ->
+                session.rounds.count { it.team.id == team.id && it.completed } <
+                    session.totalRoundsPerTeam
+            } != true ||
             !session.isLobbyValid ||
             !session.isValidJudgeForCurrentTurn(session.judgePlayerId ?: session.currentJudgePlayerId) ||
             !selection.isClipConfirmed ||
             !ClipSelectionRules.isValid(clip, analysis.songDuration) ||
-            _processingState.value is UiState.Loading
+            _processingState.value is UiState.Loading ||
+            roundPreparationJob?.isActive == true
         ) return
         stopPlayback()
         stopPreview()
-        val team = session.currentTeam
+        val team = session.currentTeamOrNull ?: return
 
         _processingState.value = UiState.Loading
         advancePhase(GamePhase.Processing)
@@ -838,27 +876,14 @@ class GameViewModel @Inject constructor(
         val round = session.currentRound ?: return
         if (round.playerRecordingPath.isNullOrBlank() || round.doubleReversedPath.isNullOrBlank()) return
         advancePhase(GamePhase.Player2Guess(phase.team, phase.round))
-        startGuessTimer()
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // GUESS PHASE
     // ─────────────────────────────────────────────────────────────────────────
 
-    private fun startGuessTimer() {
-        guessTimerJob?.cancel()
-        _guessTimer.value = 30
-        guessTimerJob = viewModelScope.launch {
-            while (_guessTimer.value > 0) {
-                delay(1000)
-                _guessTimer.value--
-            }
-        }
-    }
-
     fun submitGuess(songName: String, artistName: String) {
         if (_gameSession.value.phase !is GamePhase.Player2Guess) return
-        guessTimerJob?.cancel()
         stopPlayback()
         val updated = _gameSession.value.currentRound?.copy(
             player2Answer = songName,
@@ -881,14 +906,13 @@ class GameViewModel @Inject constructor(
     // SCORING
     // ─────────────────────────────────────────────────────────────────────────
 
-    fun awardScore(teamId: Int, delta: Int) {
+    fun updateScoreBreakdown(teamId: Int, scoreBreakdown: RoundScoreBreakdown) {
         val session = _gameSession.value
         if (session.phase !is GamePhase.Scoring) return
         val round = session.currentRound ?: return
         if (round.completed || round.team.id != teamId) return
 
-        val newScore = (round.scoreAwarded + delta).coerceIn(0, 3)
-        updateCurrentRound(round.copy(scoreAwarded = newScore))
+        updateCurrentRound(round.copy(scoreBreakdown = scoreBreakdown))
     }
 
     fun confirmRoundScore() {
@@ -1055,9 +1079,7 @@ class GameViewModel @Inject constructor(
         originalPlaybackJob?.cancel()
         originalPlaybackJob = null
         countdownJob?.cancel()
-        guessTimerJob?.cancel()
         _countdown.value = 0
-        _guessTimer.value = 30
         stopPlayback()
         clearSongSelection()
         audioRecorderManager.reset()

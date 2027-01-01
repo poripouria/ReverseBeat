@@ -6,6 +6,12 @@ package com.reversebeat.domain.model
 
 import android.net.Uri
 
+object GameRules {
+    const val CHALLENGE_CLIP_DURATION_SEC = 8f
+    val roundsPerTeamOptions = listOf(2, 4, 6)
+    const val DEFAULT_ROUNDS_PER_TEAM = 2
+}
+
 // ── Player & Team ─────────────────────────────────────────────────────────────
 
 data class Player(
@@ -86,7 +92,7 @@ data class SongSelectionState(
 data class ClipInfo(
     val startSec: Float,
     val endSec: Float,
-    val durationSec: Float = 6f,
+    val durationSec: Float = GameRules.CHALLENGE_CLIP_DURATION_SEC,
     val confidence: Float,
     val vocalEnergy: Float,
     val singingScore: Float? = null,
@@ -133,10 +139,23 @@ data class Round(
     val doubleReversedPath: String? = null,
     val player2Answer: String? = null,
     val player2Artist: String? = null,
-    val scoreAwarded: Int = 0,
+    val scoreBreakdown: RoundScoreBreakdown = RoundScoreBreakdown(),
     val completed: Boolean = false,
     val judgePlayerId: String? = null,
-)
+) {
+    val scoreAwarded: Int get() = scoreBreakdown.total
+}
+
+data class RoundScoreBreakdown(
+    val artistCorrect: Boolean = false,
+    val titleCorrect: Boolean = false,
+    val excerptPerformanceCorrect: Boolean = false,
+) {
+    val total: Int
+        get() = (if (artistCorrect) 1 else 0) +
+            (if (titleCorrect) 1 else 0) +
+            (if (excerptPerformanceCorrect) 2 else 0)
+}
 
 data class GameSession(
     val id: String,
@@ -149,11 +168,43 @@ data class GameSession(
     val rounds: List<Round> = emptyList(),
     val currentRoundIndex: Int = 0,
     val currentTeamIndex: Int = 0,
-    val totalRoundsPerTeam: Int = 3,
+    val totalRoundsPerTeam: Int = GameRules.DEFAULT_ROUNDS_PER_TEAM,
     val phase: GamePhase = GamePhase.Setup,
     val isEarlyTermination: Boolean = false,
 ) {
     val currentTeam: Team get() = teams[currentTeamIndex]
+    val currentTeamOrNull: Team? get() = teams.getOrNull(currentTeamIndex)
+    val isCurrentTurnResolvable: Boolean
+        get() = currentTeamOrNull?.let { team ->
+            team.playerIds.size == 2 &&
+                playersFor(team).size == 2 &&
+                imitatorFor(team) != null &&
+                guesserFor(team) != null
+        } == true
+    val isGameplayRouteResolvable: Boolean
+        get() {
+            if (!isCurrentTurnResolvable) return false
+            val team = currentTeamOrNull ?: return false
+            val roundRequired = phase is GamePhase.ImitatorHandoff ||
+                phase is GamePhase.PlayForPlayer1 ||
+                phase is GamePhase.RecordPlayer1 ||
+                phase is GamePhase.GuesserHandoff ||
+                phase is GamePhase.Processing2 ||
+                phase is GamePhase.Player2Guess ||
+                phase is GamePhase.JudgeHandoff ||
+                phase is GamePhase.Scoring ||
+                phase is GamePhase.RoundResult
+            if (roundRequired && currentRound?.team?.id != team.id) return false
+            if (phase is GamePhase.JudgeHandoff) {
+                return currentRound?.judgePlayerId?.let(::playerById) != null
+            }
+            return true
+        }
+    val completedGameRounds: Int
+        get() = teams.minOfOrNull { team ->
+            rounds.count { it.team.id == team.id && it.completed }
+        } ?: 0
+    val currentTeamRoundNumber: Int get() = completedGameRounds + 1
     val currentRound: Round? get() = rounds.getOrNull(currentRoundIndex)
     val hasStartedGameplay: Boolean
         get() = rounds.isNotEmpty() || phase is GamePhase.Processing ||
@@ -168,7 +219,12 @@ data class GameSession(
             (phase is GamePhase.Setup || phase is GamePhase.PlayerRegistration ||
                 phase is GamePhase.Lobby || phase is GamePhase.SongSelection)
     val lobbyValidationErrors: List<String>
-        get() = GameSetupRules.validateLobby(players, teams, judgePlayerId)
+        get() = GameSetupRules.validateLobby(players, teams, judgePlayerId) +
+            if (totalRoundsPerTeam in GameRules.roundsPerTeamOptions) {
+                emptyList()
+            } else {
+                listOf("تعداد دورهای هر تیم باید ۲، ۴ یا ۶ باشد.")
+            }
     val isLobbyValid: Boolean get() = lobbyValidationErrors.isEmpty()
     val currentImitator: Player?
         get() = teams.getOrNull(currentTeamIndex)?.let(::imitatorFor)
@@ -189,6 +245,11 @@ data class GameSession(
             completedTurns + completingThisTurn >= totalRoundsPerTeam
         }
     }
+
+    fun roundNumberFor(round: Round): Int =
+        rounds.count {
+            it.team.id == round.team.id && it.completed && it.roundNumber < round.roundNumber
+        } + 1
 
     fun imitatorFor(team: Team): Player? {
         if (team.playerIds.size != 2) return null

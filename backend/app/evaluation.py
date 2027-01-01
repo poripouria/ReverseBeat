@@ -262,7 +262,7 @@ def _sample_masks(
 
 
 def _expected_clip_start(onset: float, duration: float) -> float | None:
-    clip_duration = 6.0
+    clip_duration = 8.0
     if duration < clip_duration:
         return None
     return min(max(onset - clip_duration / 2, 0.0), duration - clip_duration)
@@ -328,7 +328,7 @@ def _record_metrics(
         expected_start = _expected_clip_start(expected_clip_onset, track.duration_sec)
         if expected_start is not None:
             boundary_accurate = abs(selected_clip[0] - expected_start) <= 0.05
-            duration_accurate = abs((selected_clip[1] - selected_clip[0]) - 6.0) <= (
+            duration_accurate = abs((selected_clip[1] - selected_clip[0]) - 8.0) <= (
                 1.0 / 44_100
             )
     return {
@@ -658,7 +658,7 @@ def evaluate_manifest(
             "onset_tolerance_sec": onset_tolerance_sec,
             "baseline_note": (
                 "Legacy heuristic clip windows are treated as vocal activity; "
-                "their onset is approximated by the six-second clip center."
+                "their onset is approximated by the eight-second clip center."
             ),
         },
         "languages": {

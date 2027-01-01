@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reversebeat.domain.model.GameSession
+import com.reversebeat.domain.model.GameRules
 import com.reversebeat.domain.model.JudgeSelectionMode
 import com.reversebeat.domain.model.Player
 import com.reversebeat.domain.model.PlayerAvatar
@@ -416,6 +417,7 @@ fun LobbyScreen(
     session: GameSession,
     onBackToSetup: () -> Unit,
     onSetJudgeMode: (JudgeSelectionMode) -> Unit,
+    onSetRoundsPerTeam: (Int) -> Unit,
     onStartGame: () -> Boolean,
 ) {
     val isOdd = session.players.size % 2 == 1
@@ -504,11 +506,31 @@ fun LobbyScreen(
 
         Spacer(Modifier.height(12.dp))
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("ترتیب نوبت تیم‌ها", color = RbTextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("تعداد دورهای بازی", color = RbTextPrimary, fontWeight = FontWeight.SemiBold)
+            Text(
+                "هر دور زمانی کامل می‌شود که همهٔ تیم‌ها یک نوبت بازی کرده باشند.",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GameRules.roundsPerTeamOptions.forEach { rounds ->
+                    GhostButton(
+                        text = if (session.totalRoundsPerTeam == rounds) "✓ $rounds دور" else "$rounds دور",
+                        onClick = { onSetRoundsPerTeam(rounds) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("ترتیب تیم‌ها در هر دور", color = RbTextPrimary, fontWeight = FontWeight.SemiBold)
             session.teams.forEachIndexed { index, team ->
                 Text("${index + 1}. ${team.displayName}", color = RbTextMuted, fontSize = 13.sp)
             }
-            Text("هر تیم ${session.totalRoundsPerTeam} نوبت بازی می‌کند.", color = RbTextMuted, fontSize = 12.sp)
+            Text(
+                "در مجموع ${session.totalRoundsPerTeam} دور کامل و ${session.totalRoundsPerTeam * session.teams.size} نوبت بازی می‌شود.",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
         }
         Spacer(Modifier.height(12.dp))
 
