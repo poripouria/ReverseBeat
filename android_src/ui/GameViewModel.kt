@@ -4,7 +4,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 package com.reversebeat.ui
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reversebeat.data.audio.AudioPlayerManager
@@ -17,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 
@@ -47,17 +47,8 @@ class GameViewModel @Inject constructor(
 
     // ── Song Analysis State ───────────────────────────────────────────────────
 
-    private val _selectedSong = MutableStateFlow<SongFile?>(null)
-    val selectedSong: StateFlow<SongFile?> = _selectedSong.asStateFlow()
-
-    private val _analysisState = MutableStateFlow<UiState<AnalysisResult>>(UiState.Idle)
-    val analysisState: StateFlow<UiState<AnalysisResult>> = _analysisState.asStateFlow()
-
-    private val _selectedClip = MutableStateFlow<ClipInfo?>(null)
-    val selectedClip: StateFlow<ClipInfo?> = _selectedClip.asStateFlow()
-
-    private val _manualSelection = MutableStateFlow(false)
-    val manualSelection: StateFlow<Boolean> = _manualSelection.asStateFlow()
+    private val _songSelection = MutableStateFlow(SongSelectionState())
+    val songSelection: StateFlow<SongSelectionState> = _songSelection.asStateFlow()
 
     // ── Audio Playback State ──────────────────────────────────────────────────
 
@@ -83,9 +74,9 @@ class GameViewModel @Inject constructor(
     private var countdownJob: Job? = null
     private var guessTimerJob: Job? = null
     private var analysisJob: Job? = null
+    private var previewJob: Job? = null
     private var roundPreparationJob: Job? = null
 
-    private val autoConfidenceThreshold = 0.95f
     init {
         seedDefaultPlayers()
     }
@@ -193,11 +184,7 @@ class GameViewModel @Inject constructor(
             (session.phase is GamePhase.Lobby || session.phase is GamePhase.SongSelection)
         ) {
             if (session.phase is GamePhase.SongSelection) {
-                analysisJob?.cancel()
-                _selectedSong.value = null
-                _selectedClip.value = null
-                _analysisState.value = UiState.Idle
-                _manualSelection.value = false
+                clearSongSelection()
             }
             advancePhase(GamePhase.PlayerRegistration)
         }
@@ -273,11 +260,7 @@ class GameViewModel @Inject constructor(
     fun returnToLobby() {
         val session = _gameSession.value
         if (session.isSetupEditable && session.phase is GamePhase.SongSelection) {
-            analysisJob?.cancel()
-            _selectedSong.value = null
-            _selectedClip.value = null
-            _analysisState.value = UiState.Idle
-            _manualSelection.value = false
+            clearSongSelection()
             advancePhase(GamePhase.Lobby)
         }
     }
@@ -294,49 +277,203 @@ class GameViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────────
 
     fun onSongSelected(song: SongFile) {
-        if (_gameSession.value.phase !is GamePhase.SongSelection) return
-        _selectedSong.value = song
-        _selectedClip.value = null
-        _analysisState.value = UiState.Idle
-        _manualSelection.value = false
-        analyzeSong(song)
+        val current = _songSelection.value
+        if (_gameSession.value.phase !is GamePhase.SongSelection || current.isManualOverride) return
+        if (current.selectedSong?.uri == song.uri &&
+            current.analysisState is UiState.Success
+        ) {
+            _songSelection.value = current.copy(
+                selectedSong = song.copy(durationMs = current.selectedSong.durationMs),
+                step = if (current.isClipConfirmed) {
+                    SongSelectionStep.Ready
+                } else {
+                    SongSelectionStep.ChooseClip
+                },
+            )
+            return
+        }
+        analysisJob?.cancel()
+        stopPreview()
+        _songSelection.value = SongSelectionState(selectedSong = song)
     }
 
-    private fun analyzeSong(song: SongFile) {
-        analysisJob?.cancel()
+    fun showSongChooser() {
+        if (_gameSession.value.phase !is GamePhase.SongSelection ||
+            _songSelection.value.isManualOverride
+        ) return
+        stopPreview()
+        val state = _songSelection.value
+        _songSelection.value = state.copy(step = SongSelectionStep.ChooseSong)
+    }
+
+    fun resumeClipSelection() {
+        if (_gameSession.value.phase !is GamePhase.SongSelection) return
+        val current = _songSelection.value
+        if (current.analysisState !is UiState.Success) return
+        _songSelection.value = current.copy(
+            step = if (current.isClipConfirmed) {
+                SongSelectionStep.Ready
+            } else {
+                SongSelectionStep.ChooseClip
+            },
+        )
+    }
+
+    fun showClipChooser() {
+        if (_gameSession.value.phase !is GamePhase.SongSelection) return
+        val current = _songSelection.value
+        _songSelection.value = current.copy(
+            step = SongSelectionStep.ChooseClip,
+            isClipConfirmed = false,
+        )
+    }
+
+    fun analyzeSelectedSong() {
+        val session = _gameSession.value
+        val current = _songSelection.value
+        val song = current.selectedSong ?: return
+        if (session.phase !is GamePhase.SongSelection ||
+            current.isManualOverride ||
+            current.analysisState is UiState.Loading ||
+            analysisJob?.isActive == true
+        ) return
+
+        stopPreview()
+        _songSelection.value = current.copy(
+            analysisState = UiState.Loading,
+            selectedClip = null,
+            selectionSource = null,
+            step = SongSelectionStep.ChooseSong,
+            isClipConfirmed = false,
+            previewedClip = null,
+            previewState = UiState.Idle,
+        )
         analysisJob = viewModelScope.launch {
-            _analysisState.value = UiState.Loading
             try {
                 val result = analyzeSongUseCase(song.uri)
-                _analysisState.value = UiState.Success(result)
-                _selectedClip.value = result.bestClip.takeIf { result.analysisSuccessful }
-                if (
-                    result.analysisSuccessful &&
-                    result.bestClip.confidence >= autoConfidenceThreshold &&
-                    !_manualSelection.value
-                ) {
-                    startRound()
-                } else {
-                    _manualSelection.value = true
+                val latest = _songSelection.value
+                if (latest.selectedSong?.uri != song.uri) return@launch
+                val recommendation = result.bestClip
+                    ?.takeIf { ClipSelectionRules.isValid(it, result.songDuration) }
+                val firstAlternative = result.alternatives.firstNotNullOfOrNull { candidate ->
+                    candidate.takeIf { ClipSelectionRules.isValid(it, result.songDuration) }
                 }
+                val initialClip = recommendation ?: firstAlternative
+                val source = when {
+                    recommendation != null -> ClipSelectionSource.Recommended
+                    firstAlternative != null -> ClipSelectionSource.Alternative
+                    else -> null
+                }
+                _songSelection.value = latest.copy(
+                    selectedSong = song.copy(
+                        durationMs = (result.songDuration * 1_000f).toLong().coerceAtLeast(0L),
+                    ),
+                    analysisState = UiState.Success(result),
+                    selectedClip = initialClip,
+                    selectionSource = source,
+                    step = SongSelectionStep.ChooseClip,
+                    isClipConfirmed = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _analysisState.value = UiState.Error(e.message ?: "Analysis failed")
-                _manualSelection.value = true
+                val latest = _songSelection.value
+                if (latest.selectedSong?.uri == song.uri) {
+                    _songSelection.value = latest.copy(
+                        analysisState = UiState.Error(analysisErrorMessage(e)),
+                        selectedClip = null,
+                        selectionSource = null,
+                        step = SongSelectionStep.ChooseSong,
+                        isClipConfirmed = false,
+                    )
+                }
             }
         }
     }
 
     fun retryAnalysis() {
-        _selectedSong.value?.let { analyzeSong(it) }
+        val current = _songSelection.value
+        val hasNoValidCandidates = (current.analysisState as? UiState.Success)
+            ?.data
+            ?.let { result ->
+                result.candidates.none { ClipSelectionRules.isValid(it, result.songDuration) }
+            } == true
+        if (current.analysisState is UiState.Error || hasNoValidCandidates) {
+            analyzeSelectedSong()
+        }
     }
 
     fun selectAlternativeClip(clip: ClipInfo) {
-        _selectedClip.value = clip
+        val current = _songSelection.value
+        val session = _gameSession.value
+        val result = (current.analysisState as? UiState.Success)?.data ?: return
+        if (!canEditSongClip(session, current) ||
+            clip !in result.candidates ||
+            !ClipSelectionRules.isValid(clip, result.songDuration)
+        ) return
+        val source = if (clip == result.bestClip) {
+            ClipSelectionSource.Recommended
+        } else {
+            ClipSelectionSource.Alternative
+        }
+        _songSelection.value = current.copy(
+            selectedClip = clip,
+            selectionSource = source,
+            step = SongSelectionStep.ChooseClip,
+            isClipConfirmed = false,
+        )
+    }
+
+    fun adjustSelectedClip(startSec: Float) {
+        val current = _songSelection.value
+        val session = _gameSession.value
+        val song = current.selectedSong ?: return
+        val clip = current.selectedClip ?: return
+        val result = (current.analysisState as? UiState.Success)?.data ?: return
+        if (!canEditSongClip(session, current)) return
+        val movedClip = ClipSelectionRules.reposition(
+            clip = clip,
+            startSec = startSec,
+            songDurationSec = result.songDuration,
+        ) ?: return
+        _songSelection.value = current.copy(
+            selectedClip = movedClip,
+            selectionSource = ClipSelectionSource.Manual,
+            step = SongSelectionStep.ChooseClip,
+            isClipConfirmed = false,
+        )
+    }
+
+    fun confirmClipSelection(): Boolean {
+        stopPreview()
+        val current = _songSelection.value
+        val session = _gameSession.value
+        val clip = current.selectedClip ?: return false
+        val result = (current.analysisState as? UiState.Success)?.data ?: return false
+        if (!canEditSongClip(session, current) ||
+            current.selectedSong == null ||
+            !ClipSelectionRules.isValid(clip, result.songDuration)
+        ) return false
+        _songSelection.value = current.copy(
+            step = SongSelectionStep.Ready,
+            isClipConfirmed = true,
+        )
+        return true
     }
 
     fun previewClip(clip: ClipInfo) {
-        val song = _selectedSong.value ?: return
-        viewModelScope.launch {
+        val current = _songSelection.value
+        val song = current.selectedSong ?: return
+        val result = (current.analysisState as? UiState.Success)?.data ?: return
+        if (!ClipSelectionRules.isValid(clip, result.songDuration)) return
+        if (previewJob?.isActive == true && current.previewedClip == clip) return
+        previewJob?.cancel()
+        audioPlayerManager.stop()
+        _songSelection.value = current.copy(
+            previewedClip = clip,
+            previewState = UiState.Loading,
+        )
+        previewJob = viewModelScope.launch {
             try {
                 val (startSec, durationSec) = toPlaybackWindow(clip)
                 val previewPath = previewClipUseCase(
@@ -345,10 +482,46 @@ class GameViewModel @Inject constructor(
                     durationSec = durationSec,
                 )
                 audioPlayerManager.play(previewPath)
+                val latest = _songSelection.value
+                if (latest.selectedSong?.uri == song.uri && latest.previewedClip == clip) {
+                    _songSelection.value = latest.copy(previewState = UiState.Success(Unit))
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                // Ignore preview failures; the judge can still choose the clip.
+                val latest = _songSelection.value
+                if (latest.selectedSong?.uri == song.uri && latest.previewedClip == clip) {
+                    _songSelection.value = latest.copy(
+                        previewState = UiState.Error("پیش‌نمایش این بخش پخش نشد. دوباره تلاش کنید."),
+                    )
+                }
             }
         }
+    }
+
+    fun stopPreview() {
+        previewJob?.cancel()
+        previewJob = null
+        audioPlayerManager.stop()
+        _songSelection.value = _songSelection.value.copy(previewState = UiState.Idle)
+    }
+
+    private fun clearSongSelection() {
+        analysisJob?.cancel()
+        analysisJob = null
+        stopPreview()
+        _songSelection.value = SongSelectionState()
+    }
+
+    private fun canEditSongClip(session: GameSession, state: SongSelectionState): Boolean =
+        session.phase is GamePhase.SongSelection &&
+            (session.isSetupEditable || state.isManualOverride)
+
+    private fun analysisErrorMessage(error: Exception): String = when (error) {
+        is SecurityException -> "دسترسی به فایل آهنگ ممکن نیست. آهنگ را دوباره انتخاب کنید."
+        is IOException -> "فایل آهنگ خوانده نشد. بررسی کنید فایل در دسترس باشد و دوباره تلاش کنید."
+        is IllegalArgumentException -> "این آهنگ قابل تحلیل نیست یا کوتاه‌تر از زمان لازم برای کلیپ است."
+        else -> "تحلیل آهنگ انجام نشد. می‌توانید دوباره تلاش کنید یا فایل دیگری انتخاب کنید."
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -357,18 +530,22 @@ class GameViewModel @Inject constructor(
 
     fun startRound() {
         val session = _gameSession.value
+        val selection = _songSelection.value
+        val song = selection.selectedSong ?: return
+        val clip = selection.selectedClip ?: return
+        val analysis = (selection.analysisState as? UiState.Success)?.data ?: return
         if (
             session.phase !is GamePhase.SongSelection ||
             session.teams.isEmpty() ||
             !session.isLobbyValid ||
             !session.isValidJudgeForCurrentTurn(session.judgePlayerId ?: session.currentJudgePlayerId) ||
+            !selection.isClipConfirmed ||
+            !ClipSelectionRules.isValid(clip, analysis.songDuration) ||
             _processingState.value is UiState.Loading
         ) return
         stopPlayback()
-        val song = _selectedSong.value ?: return
-        val clip = _selectedClip.value ?: return
+        stopPreview()
         val team = session.currentTeam
-        _manualSelection.value = false
 
         _processingState.value = UiState.Loading
         advancePhase(GamePhase.Processing)
@@ -391,6 +568,7 @@ class GameViewModel @Inject constructor(
                 )
                 updateCurrentRound(round)
                 _processingState.value = UiState.Success(reversedPath)
+                _songSelection.value = _songSelection.value.copy(isManualOverride = false)
                 advancePhase(GamePhase.PlayForPlayer1(team, round.roundNumber))
             } catch (e: CancellationException) {
                 throw e
@@ -412,8 +590,8 @@ class GameViewModel @Inject constructor(
 
     fun playUnfilteredReversedClip() {
         val round = _gameSession.value.currentRound ?: return
-        val song = round.songFile ?: _selectedSong.value ?: return
-        val clip = round.selectedClip ?: _selectedClip.value ?: return
+        val song = round.songFile ?: _songSelection.value.selectedSong ?: return
+        val clip = round.selectedClip ?: _songSelection.value.selectedClip ?: return
 
         val existing = round.rawReversedClipPath
         if (existing != null) {
@@ -444,8 +622,8 @@ class GameViewModel @Inject constructor(
 
     fun playOriginalClip() {
         val round = _gameSession.value.currentRound
-        val song = round?.songFile ?: _selectedSong.value ?: return
-        val clip = round?.selectedClip ?: _selectedClip.value ?: return
+        val song = round?.songFile ?: _songSelection.value.selectedSong ?: return
+        val clip = round?.selectedClip ?: _songSelection.value.selectedClip ?: return
         viewModelScope.launch {
             try {
                 val (startSec, durationSec) = toPlaybackWindow(clip)
@@ -594,9 +772,37 @@ class GameViewModel @Inject constructor(
     }
 
     fun requestManualSelection() {
-        if (_gameSession.value.phase !is GamePhase.PlayForPlayer1) return
-        _manualSelection.value = true
+        val session = _gameSession.value
+        if (session.phase !is GamePhase.PlayForPlayer1) return
+        val round = session.currentRound ?: return
+        stopPreview()
+        _songSelection.value = _songSelection.value.copy(
+            selectedSong = round.songFile ?: _songSelection.value.selectedSong,
+            selectedClip = round.selectedClip,
+            selectionSource = ClipSelectionSource.Manual,
+            step = SongSelectionStep.ChooseClip,
+            isClipConfirmed = false,
+            isManualOverride = true,
+        )
         advancePhase(GamePhase.SongSelection)
+    }
+
+    fun cancelManualClipSelection() {
+        val session = _gameSession.value
+        val round = session.currentRound ?: return
+        if (session.phase !is GamePhase.SongSelection || !_songSelection.value.isManualOverride) return
+        stopPreview()
+        val state = _songSelection.value
+        _songSelection.value = state.copy(
+            selectedSong = round.songFile ?: state.selectedSong,
+            selectedClip = round.selectedClip,
+            selectionSource = ClipSelectionSource.Manual,
+            step = SongSelectionStep.Ready,
+            isClipConfirmed = round.selectedClip != null,
+            isManualOverride = false,
+            previewState = UiState.Idle,
+        )
+        advancePhase(GamePhase.PlayForPlayer1(round.team, round.roundNumber))
     }
 
     fun continueAfterTeamTransition() {
@@ -690,18 +896,16 @@ class GameViewModel @Inject constructor(
 
     private fun resetRoundUiState() {
         analysisJob?.cancel()
+        analysisJob = null
         roundPreparationJob?.cancel()
         countdownJob?.cancel()
         guessTimerJob?.cancel()
         _countdown.value = 0
         _guessTimer.value = 30
         stopPlayback()
+        clearSongSelection()
         audioRecorderManager.reset()
-        _selectedSong.value = null
-        _analysisState.value = UiState.Idle
-        _selectedClip.value = null
         _processingState.value = UiState.Idle
-        _manualSelection.value = false
     }
 
     override fun onCleared() {

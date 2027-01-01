@@ -168,15 +168,15 @@ class AudioRepository @Inject constructor(
 }
 
 // ── Mappers ───────────────────────────────────────────────────────────────────
-private fun com.reversebeat.data.remote.AnalysisResponse.toDomain(): AnalysisResult {
-    val clip = requireNotNull(best_clip) { message.ifBlank { "No recommended clip is available" } }
+internal fun com.reversebeat.data.remote.AnalysisResponse.toDomain(): AnalysisResult {
+    val mappedAlternatives = alternatives.map { it.toDomain() }
     return AnalysisResult(
         jobId = job_id,
         songDuration = song_duration,
-        bestClip = clip.toDomain(),
-        alternatives = alternatives.map { it.toDomain() },
+        bestClip = best_clip?.toDomain(),
+        alternatives = mappedAlternatives,
         analysisSuccessful = analysis_successful,
-        suggestionsAvailable = true,
+        suggestionsAvailable = best_clip != null || mappedAlternatives.isNotEmpty(),
         analysisMessage = message,
     )
 }

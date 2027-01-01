@@ -57,11 +57,30 @@ data class SongFile(
 data class AnalysisResult(
     val jobId: String,
     val songDuration: Float,
-    val bestClip: ClipInfo,
+    val bestClip: ClipInfo?,
     val alternatives: List<ClipInfo> = emptyList(),
     val analysisSuccessful: Boolean = false,
     val suggestionsAvailable: Boolean = false,
     val analysisMessage: String? = null,
+) {
+    val candidates: List<ClipInfo>
+        get() = listOfNotNull(bestClip) + alternatives
+}
+
+enum class SongSelectionStep { ChooseSong, ChooseClip, Ready }
+
+enum class ClipSelectionSource { Recommended, Alternative, Manual }
+
+data class SongSelectionState(
+    val selectedSong: SongFile? = null,
+    val analysisState: UiState<AnalysisResult> = UiState.Idle,
+    val selectedClip: ClipInfo? = null,
+    val selectionSource: ClipSelectionSource? = null,
+    val step: SongSelectionStep = SongSelectionStep.ChooseSong,
+    val isClipConfirmed: Boolean = false,
+    val isManualOverride: Boolean = false,
+    val previewedClip: ClipInfo? = null,
+    val previewState: UiState<Unit> = UiState.Idle,
 )
 
 data class ClipInfo(
@@ -77,7 +96,7 @@ data class ClipInfo(
     val timestampLabel: String
         get() {
             fun fmt(s: Float) = "${(s / 60).toInt()}:${(s % 60).toInt().toString().padStart(2, '0')}"
-            return "${fmt(startSec)} – ${fmt(endSec)}"
+            return "${fmt(startSec)} – ${fmt(startSec + durationSec)}"
         }
     val confidencePercent: Int get() = (confidence * 100).toInt()
 }

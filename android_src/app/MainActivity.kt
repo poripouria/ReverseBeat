@@ -5,8 +5,10 @@
 package com.reversebeat
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -113,10 +116,7 @@ fun ReverseBeatRoot() {
     var showInterruptionDialog by rememberSaveable(session.id) { mutableStateOf(false) }
     var showEndGameConfirmation by rememberSaveable(session.id) { mutableStateOf(false) }
     val roundNumber = session.currentRound?.roundNumber ?: (session.currentRoundIndex + 1)
-    val selectedSong by viewModel.selectedSong.collectAsState()
-    val analysisState by viewModel.analysisState.collectAsState()
-    val selectedClip by viewModel.selectedClip.collectAsState()
-    val manualSelection by viewModel.manualSelection.collectAsState()
+    val songSelection by viewModel.songSelection.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     val recordingState by viewModel.recordingState.collectAsState()
     val processingState by viewModel.processingState.collectAsState()
@@ -237,10 +237,11 @@ fun ReverseBeatRoot() {
             }
 
             composable(Screen.SongSelect.route) {
+                val context = LocalContext.current
                 val songPickerLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.GetContent()
                 ) { uri ->
-                    uri?.let { viewModel.onSongSelected(buildSongFile(it)) }
+                    uri?.let { viewModel.onSongSelected(buildSongFile(context.contentResolver, it)) }
                 }
 
                 SongSelectionScreen(
@@ -253,15 +254,21 @@ fun ReverseBeatRoot() {
                     selectedJudgeId = session.currentJudgePlayerId,
                     roundNumber = roundNumber,
                     totalTurns = session.teams.size * session.totalRoundsPerTeam,
-                    selectedSong = selectedSong,
-                    analysisState = analysisState,
+                    selection = songSelection,
                     processingState = processingState,
-                    selectedClip = selectedClip,
-                    manualSelectionEnabled = manualSelection,
+                    playerState = playerState,
                     onPickSong = { songPickerLauncher.launch("audio/*") },
+                    onAnalyze = viewModel::analyzeSelectedSong,
+                    onRetryAnalysis = viewModel::retryAnalysis,
+                    onReturnToSong = viewModel::showSongChooser,
+                    onResumeClipSelection = viewModel::resumeClipSelection,
+                    onShowClipEditor = viewModel::showClipChooser,
+                    onCancelManualSelection = viewModel::cancelManualClipSelection,
                     onPreviewClip = viewModel::previewClip,
+                    onStopPreview = viewModel::stopPreview,
                     onSelectClip = viewModel::selectAlternativeClip,
-                    onRetry = viewModel::retryAnalysis,
+                    onAdjustClip = viewModel::adjustSelectedClip,
+                    onConfirmClip = viewModel::confirmClipSelection,
                     onSelectJudge = viewModel::selectTurnJudge,
                     onRandomJudge = viewModel::selectRandomTurnJudge,
                     onStartRound = viewModel::startRound,
@@ -438,9 +445,20 @@ sealed class Screen(val route: String) {
     data object Tutorial : Screen("tutorial")
 }
 
-private fun buildSongFile(uri: android.net.Uri): SongFile =
-    SongFile(
+private fun buildSongFile(contentResolver: ContentResolver, uri: android.net.Uri): SongFile {
+    val displayName = contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null,
+    )?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "آهنگ انتخابی"
+
+    return SongFile(
         uri = uri,
-        displayName = uri.lastPathSegment ?: "آهنگ انتخابی",
+        displayName = displayName,
         durationMs = 0L,
     )
+}

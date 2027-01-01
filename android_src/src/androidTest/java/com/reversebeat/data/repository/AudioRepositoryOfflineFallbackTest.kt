@@ -34,7 +34,7 @@ class AudioRepositoryOfflineFallbackTest {
             assertFalse(result.analysisSuccessful)
             assertTrue(result.suggestionsAvailable)
             assertEquals(8f, result.songDuration, 0.05f)
-            assertEquals(6f, result.bestClip.durationSec, 0f)
+            assertEquals(6f, requireNotNull(result.bestClip).durationSec, 0f)
             assertEquals("local", result.jobId)
             assertTrue(result.analysisMessage.orEmpty().contains("تقریبی"))
         } finally {
