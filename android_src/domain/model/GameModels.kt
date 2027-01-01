@@ -109,11 +109,15 @@ sealed class GamePhase {
     object Lobby : GamePhase()
     object SongSelection : GamePhase()
     object Processing : GamePhase()
+    data class ImitatorHandoff(val team: Team, val round: Int) : GamePhase()
     data class PlayForPlayer1(val team: Team, val round: Int) : GamePhase()
     data class RecordPlayer1(val team: Team, val round: Int) : GamePhase()
+    data class GuesserHandoff(val team: Team, val round: Int) : GamePhase()
     data class Processing2(val team: Team) : GamePhase()
     data class Player2Guess(val team: Team, val round: Int) : GamePhase()
+    data class JudgeHandoff(val team: Team, val round: Int) : GamePhase()
     data class Scoring(val team: Team, val round: Int) : GamePhase()
+    data class RoundResult(val team: Team, val round: Int) : GamePhase()
     data class BetweenRounds(val nextTeam: Team) : GamePhase()
     object GameOver : GamePhase()
 }
@@ -147,14 +151,17 @@ data class GameSession(
     val currentTeamIndex: Int = 0,
     val totalRoundsPerTeam: Int = 3,
     val phase: GamePhase = GamePhase.Setup,
+    val isEarlyTermination: Boolean = false,
 ) {
     val currentTeam: Team get() = teams[currentTeamIndex]
     val currentRound: Round? get() = rounds.getOrNull(currentRoundIndex)
     val hasStartedGameplay: Boolean
         get() = rounds.isNotEmpty() || phase is GamePhase.Processing ||
             phase is GamePhase.PlayForPlayer1 ||
-            phase is GamePhase.RecordPlayer1 || phase is GamePhase.Processing2 ||
-            phase is GamePhase.Player2Guess || phase is GamePhase.Scoring ||
+            phase is GamePhase.ImitatorHandoff || phase is GamePhase.RecordPlayer1 ||
+            phase is GamePhase.GuesserHandoff || phase is GamePhase.Processing2 ||
+            phase is GamePhase.Player2Guess || phase is GamePhase.JudgeHandoff ||
+            phase is GamePhase.Scoring || phase is GamePhase.RoundResult ||
             phase is GamePhase.BetweenRounds || phase is GamePhase.GameOver
     val isSetupEditable: Boolean
         get() = !hasStartedGameplay &&
@@ -174,6 +181,15 @@ data class GameSession(
             rounds.count { it.team.id == team.id && it.completed } >= totalRoundsPerTeam
         }
 
+    fun willBeGameOverAfterCompleting(round: Round?): Boolean {
+        if (round == null || round.completed) return isGameOver
+        return teams.isNotEmpty() && teams.all { team ->
+            val completedTurns = rounds.count { it.team.id == team.id && it.completed }
+            val completingThisTurn = if (team.id == round.team.id) 1 else 0
+            completedTurns + completingThisTurn >= totalRoundsPerTeam
+        }
+    }
+
     fun imitatorFor(team: Team): Player? {
         if (team.playerIds.size != 2) return null
         val completedTurns = rounds.count { it.team.id == team.id && it.completed }
@@ -184,6 +200,22 @@ data class GameSession(
         if (team.playerIds.size != 2) return null
         val completedTurns = rounds.count { it.team.id == team.id && it.completed }
         return playerById(team.playerIds[(completedTurns + 1) % 2])
+    }
+
+    fun imitatorFor(round: Round): Player? {
+        if (round.team.playerIds.size != 2) return null
+        val completedTurnsBefore = rounds.count {
+            it.team.id == round.team.id && it.completed && it.roundNumber < round.roundNumber
+        }
+        return playerById(round.team.playerIds[completedTurnsBefore % 2])
+    }
+
+    fun guesserFor(round: Round): Player? {
+        if (round.team.playerIds.size != 2) return null
+        val completedTurnsBefore = rounds.count {
+            it.team.id == round.team.id && it.completed && it.roundNumber < round.roundNumber
+        }
+        return playerById(round.team.playerIds[(completedTurnsBefore + 1) % 2])
     }
 
     fun playerById(playerId: String): Player? = players.firstOrNull { it.id == playerId }
@@ -210,15 +242,25 @@ data class GameSession(
         teams.map { team ->
             team to rounds.filter { it.team.id == team.id }.sumOf { it.scoreAwarded }
         }.sortedByDescending { it.second }
+
+    fun leadingTeams(): List<Pair<Team, Int>> {
+        val ranked = rankedTeams()
+        val highestScore = ranked.firstOrNull()?.second ?: return emptyList()
+        return ranked.takeWhile { it.second == highestScore }
+    }
 }
 
 // ── UI State ──────────────────────────────────────────────────────────────────
 
 data class AudioPlayerState(
     val isPlaying: Boolean = false,
+    val isPaused: Boolean = false,
     val progressFraction: Float = 0f,
     val durationMs: Long = 0L,
     val positionMs: Long = 0L,
+    val isLoading: Boolean = false,
+    val isCompleted: Boolean = false,
+    val errorMessage: String? = null,
 )
 
 data class RecordingState(
@@ -227,6 +269,8 @@ data class RecordingState(
     val waveformData: List<Float> = emptyList(),
     val isComplete: Boolean = false,
     val savedPath: String? = null,
+    val errorMessage: String? = null,
+    val wasInterrupted: Boolean = false,
 )
 
 sealed class UiState<out T> {

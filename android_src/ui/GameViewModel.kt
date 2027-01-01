@@ -76,6 +76,9 @@ class GameViewModel @Inject constructor(
     private var analysisJob: Job? = null
     private var previewJob: Job? = null
     private var roundPreparationJob: Job? = null
+    private var recordingProcessingJob: Job? = null
+    private var originalPlaybackJob: Job? = null
+    private var rawClipJob: Job? = null
 
     init {
         seedDefaultPlayers()
@@ -557,6 +560,7 @@ class GameViewModel @Inject constructor(
                     startSec = startSec,
                     durationSec = durationSec,
                 )
+                if (reversedPath.isBlank()) throw IOException("Challenge audio was empty.")
                 // Create new round
                 val round = Round(
                     roundNumber = session.currentRoundIndex + 1,
@@ -569,11 +573,13 @@ class GameViewModel @Inject constructor(
                 updateCurrentRound(round)
                 _processingState.value = UiState.Success(reversedPath)
                 _songSelection.value = _songSelection.value.copy(isManualOverride = false)
-                advancePhase(GamePhase.PlayForPlayer1(team, round.roundNumber))
+                advancePhase(GamePhase.ImitatorHandoff(team, round.roundNumber))
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                _processingState.value = UiState.Error(e.message ?: "Processing failed")
+            } catch (_: Exception) {
+                _processingState.value = UiState.Error(
+                    "کلیپ چالش آماده نشد. انتخاب شما حفظ شده است؛ دوباره تلاش کنید.",
+                )
                 advancePhase(GamePhase.SongSelection)
             }
         }
@@ -584,11 +590,13 @@ class GameViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────────
 
     fun playReversedClip() {
+        if (_gameSession.value.phase !is GamePhase.PlayForPlayer1) return
         val path = _gameSession.value.currentRound?.reversedClipPath ?: return
         audioPlayerManager.play(path)
     }
 
     fun playUnfilteredReversedClip() {
+        if (_gameSession.value.phase !is GamePhase.PlayForPlayer1) return
         val round = _gameSession.value.currentRound ?: return
         val song = round.songFile ?: _songSelection.value.selectedSong ?: return
         val clip = round.selectedClip ?: _songSelection.value.selectedClip ?: return
@@ -599,7 +607,9 @@ class GameViewModel @Inject constructor(
             return
         }
 
-        viewModelScope.launch {
+        if (_processingState.value is UiState.Loading || rawClipJob?.isActive == true) return
+        _processingState.value = UiState.Loading
+        rawClipJob = viewModelScope.launch {
             try {
                 val (startSec, durationSec) = toPlaybackWindow(clip)
                 val rawPath = clipAndReverseRawUseCase(
@@ -607,24 +617,36 @@ class GameViewModel @Inject constructor(
                     startSec = startSec,
                     durationSec = durationSec,
                 )
+                if (_gameSession.value.phase !is GamePhase.PlayForPlayer1) return@launch
                 updateCurrentRound(round.copy(rawReversedClipPath = rawPath))
                 audioPlayerManager.play(rawPath)
+                _processingState.value = UiState.Idle
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                // Optional fallback; ignore errors.
+                if (_gameSession.value.phase is GamePhase.PlayForPlayer1) {
+                    _processingState.value = UiState.Error(
+                        "نسخهٔ جایگزین آماده نشد؛ می‌توانید صدای چالش را دوباره پخش کنید.",
+                    )
+                }
             }
         }
     }
 
     fun playDoubleReversed() {
+        if (_gameSession.value.phase !is GamePhase.Player2Guess) return
         val path = _gameSession.value.currentRound?.doubleReversedPath ?: return
         audioPlayerManager.play(path)
     }
 
     fun playOriginalClip() {
+        if (_gameSession.value.phase !is GamePhase.Scoring) return
+        if (originalPlaybackJob?.isActive == true) return
         val round = _gameSession.value.currentRound
         val song = round?.songFile ?: _songSelection.value.selectedSong ?: return
         val clip = round?.selectedClip ?: _songSelection.value.selectedClip ?: return
-        viewModelScope.launch {
+        audioPlayerManager.reportPlaybackLoading()
+        originalPlaybackJob = viewModelScope.launch {
             try {
                 val (startSec, durationSec) = toPlaybackWindow(clip)
                 val previewPath = previewClipUseCase(
@@ -633,31 +655,43 @@ class GameViewModel @Inject constructor(
                     durationSec = durationSec,
                 )
                 audioPlayerManager.play(previewPath)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                // Ignore playback failures for optional reveal.
+                audioPlayerManager.reportPlaybackError(
+                    "پخش بخش اصلی آهنگ ممکن نشد. دوباره تلاش کنید.",
+                )
             }
         }
     }
 
-    fun stopPlayback() = audioPlayerManager.stop()
+    fun stopPlayback() {
+        originalPlaybackJob?.cancel()
+        originalPlaybackJob = null
+        audioPlayerManager.stop()
+    }
+
+    fun pausePlayback() = audioPlayerManager.pause()
+
+    fun resumePlayback() = audioPlayerManager.resume()
+
+    fun beginImitationStage() {
+        val session = _gameSession.value
+        val phase = session.phase as? GamePhase.ImitatorHandoff ?: return
+        if (session.currentRound?.reversedClipPath.isNullOrBlank()) return
+        advancePhase(GamePhase.PlayForPlayer1(phase.team, phase.round))
+    }
 
     fun enterRecordingPhase() {
         val session = _gameSession.value
         val round = session.currentRound ?: return
-        if (session.phase !is GamePhase.PlayForPlayer1) return
-        advancePhase(GamePhase.RecordPlayer1(round.team, round.roundNumber))
-    }
-
-    fun enterGuessPhase() {
-        val session = _gameSession.value
-        val round = session.currentRound ?: return
         if (
-            session.phase !is GamePhase.RecordPlayer1 ||
-            !audioRecorderManager.state.value.isComplete ||
-            _processingState.value !is UiState.Success
+            session.phase !is GamePhase.PlayForPlayer1 ||
+            !playerState.value.isCompleted ||
+            _processingState.value is UiState.Loading
         ) return
-        advancePhase(GamePhase.Player2Guess(round.team, round.roundNumber))
-        startGuessTimer()
+        stopPlayback()
+        advancePhase(GamePhase.RecordPlayer1(round.team, round.roundNumber))
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -665,7 +699,15 @@ class GameViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────────
 
     fun startCountdownThenRecord() {
-        countdownJob?.cancel()
+        val session = _gameSession.value
+        if (
+            session.phase !is GamePhase.RecordPlayer1 ||
+            audioRecorderManager.state.value.isRecording ||
+            audioRecorderManager.state.value.isComplete ||
+            _processingState.value is UiState.Loading ||
+            countdownJob?.isActive == true
+        ) return
+        _processingState.value = UiState.Idle
         countdownJob = viewModelScope.launch {
             stopPlayback()
             for (i in 3 downTo 1) {
@@ -673,37 +715,130 @@ class GameViewModel @Inject constructor(
                 delay(900)
             }
             _countdown.value = 0
-            audioRecorderManager.startRecording()
+            if (_gameSession.value.phase is GamePhase.RecordPlayer1) {
+                audioRecorderManager.startRecording()
+            }
         }
     }
 
-    fun stopRecording() {
-        viewModelScope.launch {
-            _processingState.value = UiState.Loading
+    fun stopRecording(interrupted: Boolean = false) {
+        if (
+            _gameSession.value.phase !is GamePhase.RecordPlayer1 ||
+            !audioRecorderManager.state.value.isRecording ||
+            _processingState.value is UiState.Loading
+        ) return
+        _processingState.value = UiState.Loading
+        recordingProcessingJob = viewModelScope.launch {
             val recordingPath = try {
-                audioRecorderManager.stopRecording()
-            } catch (e: Exception) {
-                _processingState.value = UiState.Error(e.message ?: "Recording failed")
+                audioRecorderManager.stopRecording(interrupted)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _processingState.value = UiState.Error(
+                    "ضبط کامل نشد یا فایل قابل استفاده‌ای ساخته نشد. دوباره ضبط کنید.",
+                )
                 return@launch
             } ?: run {
-                _processingState.value = UiState.Error("Recording path not ready")
+                _processingState.value = UiState.Error(
+                    "فایل ضبط آماده نشد. لطفاً دوباره ضبط کنید.",
+                )
                 return@launch
             }
 
-            // Auto-process: reverse the player's recording
-            _processingState.value = UiState.Loading
-            try {
-                val doubleReversedPath = reverseRecordingUseCase(recordingPath)
-                val updated = _gameSession.value.currentRound?.copy(
+            processRecordingPath(recordingPath)
+        }
+    }
+
+    fun retryRecordingProcessing() {
+        val recording = audioRecorderManager.state.value
+        if (
+            _gameSession.value.phase !is GamePhase.RecordPlayer1 ||
+            !recording.isComplete ||
+            _processingState.value !is UiState.Error ||
+            recordingProcessingJob?.isActive == true
+        ) return
+        val recordingPath = recording.savedPath ?: return
+        recordingProcessingJob = viewModelScope.launch {
+            processRecordingPath(recordingPath)
+        }
+    }
+
+    private suspend fun processRecordingPath(recordingPath: String) {
+        _processingState.value = UiState.Loading
+        try {
+            val doubleReversedPath = reverseRecordingUseCase(recordingPath)
+            if (doubleReversedPath.isBlank()) throw IOException("Processed recording is empty.")
+            val round = _gameSession.value.currentRound ?: return
+            if (_gameSession.value.phase !is GamePhase.RecordPlayer1) return
+            updateCurrentRound(
+                round.copy(
                     playerRecordingPath = recordingPath,
                     doubleReversedPath = doubleReversedPath,
-                ) ?: return@launch
-                updateCurrentRound(updated)
-                _processingState.value = UiState.Success(doubleReversedPath)
-            } catch (e: Exception) {
-                _processingState.value = UiState.Error(e.message ?: "Reverse failed")
-            }
+                ),
+            )
+            _processingState.value = UiState.Success(doubleReversedPath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _processingState.value = UiState.Error(
+                "صدای ضبط‌شده پردازش نشد. می‌توانید دوباره پردازش یا ضبط را تکرار کنید.",
+            )
         }
+    }
+
+    fun reviewRecording() {
+        if (_gameSession.value.phase !is GamePhase.RecordPlayer1) return
+        val recordingPath = audioRecorderManager.state.value.savedPath ?: return
+        if (!audioRecorderManager.state.value.isComplete) return
+        audioPlayerManager.play(recordingPath)
+    }
+
+    fun retakeRecording() {
+        val recording = audioRecorderManager.state.value
+        if (
+            _gameSession.value.phase !is GamePhase.RecordPlayer1 ||
+            recording.isRecording ||
+            (!recording.isComplete && recording.errorMessage == null) ||
+            _countdown.value > 0 ||
+            _processingState.value is UiState.Loading
+        ) return
+        val round = _gameSession.value.currentRound ?: return
+        countdownJob?.cancel()
+        countdownJob = null
+        stopPlayback()
+        audioRecorderManager.reset()
+        updateCurrentRound(
+            round.copy(
+                playerRecordingPath = null,
+                doubleReversedPath = null,
+            ),
+        )
+        _processingState.value = UiState.Idle
+    }
+
+    fun acceptRecording() {
+        val session = _gameSession.value
+        val round = session.currentRound ?: return
+        val recording = audioRecorderManager.state.value
+        if (
+            session.phase !is GamePhase.RecordPlayer1 ||
+            !recording.isComplete ||
+            recording.savedPath.isNullOrBlank() ||
+            _processingState.value !is UiState.Success ||
+            round.playerRecordingPath != recording.savedPath ||
+            round.doubleReversedPath.isNullOrBlank()
+        ) return
+        stopPlayback()
+        advancePhase(GamePhase.GuesserHandoff(round.team, round.roundNumber))
+    }
+
+    fun beginGuessPhase() {
+        val session = _gameSession.value
+        val phase = session.phase as? GamePhase.GuesserHandoff ?: return
+        val round = session.currentRound ?: return
+        if (round.playerRecordingPath.isNullOrBlank() || round.doubleReversedPath.isNullOrBlank()) return
+        advancePhase(GamePhase.Player2Guess(phase.team, phase.round))
+        startGuessTimer()
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -724,15 +859,22 @@ class GameViewModel @Inject constructor(
     fun submitGuess(songName: String, artistName: String) {
         if (_gameSession.value.phase !is GamePhase.Player2Guess) return
         guessTimerJob?.cancel()
+        stopPlayback()
         val updated = _gameSession.value.currentRound?.copy(
             player2Answer = songName,
             player2Artist = artistName,
         ) ?: return
         updateCurrentRound(updated)
+        advancePhase(GamePhase.JudgeHandoff(updated.team, updated.roundNumber))
+    }
+
+    fun beginJudging() {
         val session = _gameSession.value
-        advancePhase(
-            GamePhase.Scoring(session.currentTeam, updated.roundNumber)
-        )
+        val phase = session.phase as? GamePhase.JudgeHandoff ?: return
+        val round = session.currentRound ?: return
+        if (round.player2Answer == null || round.player2Artist == null) return
+        stopPlayback()
+        advancePhase(GamePhase.Scoring(phase.team, phase.round))
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -743,7 +885,7 @@ class GameViewModel @Inject constructor(
         val session = _gameSession.value
         if (session.phase !is GamePhase.Scoring) return
         val round = session.currentRound ?: return
-        if (round.team.id != teamId) return
+        if (round.completed || round.team.id != teamId) return
 
         val newScore = (round.scoreAwarded + delta).coerceIn(0, 3)
         updateCurrentRound(round.copy(scoreAwarded = newScore))
@@ -754,9 +896,29 @@ class GameViewModel @Inject constructor(
         if (session.phase !is GamePhase.Scoring) return
         val round = session.currentRound ?: return
         if (round.completed) return
+        stopPlayback()
         val updated = round.copy(completed = true)
         updateCurrentRound(updated)
-        advanceToNextTeam()
+        advancePhase(GamePhase.RoundResult(round.team, round.roundNumber))
+    }
+
+    fun advanceAfterRoundResult() {
+        val session = _gameSession.value
+        if (session.phase !is GamePhase.RoundResult || session.currentRound?.completed != true) return
+        if (session.isGameOver) {
+            resetRoundUiState()
+            advancePhase(GamePhase.GameOver)
+            return
+        }
+        if (session.teams.isEmpty()) return
+
+        _gameSession.value = session.copy(
+            currentTeamIndex = (session.currentTeamIndex + 1) % session.teams.size,
+            currentRoundIndex = session.currentRoundIndex + 1,
+            currentJudgePlayerId = null,
+            phase = GamePhase.SongSelection,
+        )
+        resetRoundUiState()
     }
 
     fun endGame() {
@@ -767,15 +929,23 @@ class GameViewModel @Inject constructor(
                 updateCurrentRound(it.copy(completed = true))
             }
         }
+        val updatedSession = _gameSession.value
+        _gameSession.value = updatedSession.copy(
+            isEarlyTermination = !updatedSession.isGameOver,
+        )
         resetRoundUiState()
         advancePhase(GamePhase.GameOver)
     }
 
     fun requestManualSelection() {
         val session = _gameSession.value
-        if (session.phase !is GamePhase.PlayForPlayer1) return
+        if (session.phase !is GamePhase.PlayForPlayer1 || _processingState.value is UiState.Loading) return
         val round = session.currentRound ?: return
+        stopPlayback()
         stopPreview()
+        rawClipJob?.cancel()
+        rawClipJob = null
+        _processingState.value = UiState.Idle
         _songSelection.value = _songSelection.value.copy(
             selectedSong = round.songFile ?: _songSelection.value.selectedSong,
             selectedClip = round.selectedClip,
@@ -814,26 +984,6 @@ class GameViewModel @Inject constructor(
     // ─────────────────────────────────────────────────────────────────────────
     // NAVIGATION
     // ─────────────────────────────────────────────────────────────────────────
-
-    private fun advanceToNextTeam() {
-        val session = _gameSession.value
-        if (session.teams.isEmpty()) return
-        val nextTeamIndex = (session.currentTeamIndex + 1) % session.teams.size
-
-        if (session.isGameOver) {
-            advancePhase(GamePhase.GameOver)
-            return
-        }
-
-        val nextTeam = session.teams[nextTeamIndex]
-        _gameSession.value = session.copy(
-            currentTeamIndex = nextTeamIndex,
-            currentRoundIndex = session.currentRoundIndex + 1,
-            currentJudgePlayerId = null,
-            phase = GamePhase.BetweenRounds(nextTeam),
-        )
-        resetRoundUiState()
-    }
 
     private fun advancePhase(phase: GamePhase) {
         _gameSession.value = _gameSession.value.copy(phase = phase)
@@ -898,6 +1048,12 @@ class GameViewModel @Inject constructor(
         analysisJob?.cancel()
         analysisJob = null
         roundPreparationJob?.cancel()
+        recordingProcessingJob?.cancel()
+        recordingProcessingJob = null
+        rawClipJob?.cancel()
+        rawClipJob = null
+        originalPlaybackJob?.cancel()
+        originalPlaybackJob = null
         countdownJob?.cancel()
         guessTimerJob?.cancel()
         _countdown.value = 0

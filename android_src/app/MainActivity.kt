@@ -5,10 +5,14 @@
 package com.reversebeat
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentResolver
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,7 +50,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -62,6 +71,8 @@ import com.reversebeat.ui.screens.PlayerRegistrationScreen
 import com.reversebeat.ui.screens.PlayForPlayer1Screen
 import com.reversebeat.ui.screens.Player2GuessScreen
 import com.reversebeat.ui.screens.RecordingScreen
+import com.reversebeat.ui.screens.RoleHandoffScreen
+import com.reversebeat.ui.screens.RoundResultScreen
 import com.reversebeat.ui.screens.ScoringScreen
 import com.reversebeat.ui.screens.SongSelectionScreen
 import com.reversebeat.ui.screens.TeamTurnTransitionScreen
@@ -71,23 +82,9 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { /* screens handle state */ }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-
-        val needed = arrayOf(
-            Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.READ_EXTERNAL_STORAGE,
-        ).filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }.toTypedArray()
-
-        if (needed.isNotEmpty()) permissionLauncher.launch(needed)
 
         setContent {
             androidx.compose.runtime.CompositionLocalProvider(
@@ -122,6 +119,23 @@ fun ReverseBeatRoot() {
     val processingState by viewModel.processingState.collectAsState()
     val countdown by viewModel.countdown.collectAsState()
     val guessTimer by viewModel.guessTimer.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val hostActivity = LocalContext.current as? Activity
+
+    DisposableEffect(lifecycleOwner, recordingState.isRecording) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (
+                event == Lifecycle.Event.ON_STOP &&
+                recordingState.isRecording &&
+                hostActivity?.isChangingConfigurations != true
+            ) {
+                viewModel.stopRecording(interrupted = true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(session.id, session.phase) {
         val route = when (session.phase) {
@@ -129,10 +143,14 @@ fun ReverseBeatRoot() {
             is GamePhase.PlayerRegistration -> Screen.Players.route
             is GamePhase.Lobby -> Screen.Lobby.route
             is GamePhase.SongSelection -> Screen.SongSelect.route
+            is GamePhase.ImitatorHandoff -> Screen.ImitatorHandoff.route
             is GamePhase.PlayForPlayer1 -> Screen.PlayForP1.route
             is GamePhase.RecordPlayer1 -> Screen.Record.route
+            is GamePhase.GuesserHandoff -> Screen.GuesserHandoff.route
             is GamePhase.Player2Guess -> Screen.GuessP2.route
+            is GamePhase.JudgeHandoff -> Screen.JudgeHandoff.route
             is GamePhase.Scoring -> Screen.Scoring.route
+            is GamePhase.RoundResult -> Screen.RoundResult.route
             is GamePhase.BetweenRounds -> Screen.TurnTransition.route
             is GamePhase.GameOver -> Screen.Leaderboard.route
             else -> null
@@ -284,19 +302,75 @@ fun ReverseBeatRoot() {
                     imitator = checkNotNull(session.currentImitator),
                     guesser = checkNotNull(session.currentGuesser),
                     playerState = playerState,
+                    processingState = processingState,
                     onPlay = viewModel::playReversedClip,
-                    onStop = viewModel::stopPlayback,
+                    onPause = viewModel::pausePlayback,
+                    onResume = viewModel::resumePlayback,
                     onManualSelection = viewModel::requestManualSelection,
                     onPlayUnfiltered = viewModel::playUnfilteredReversedClip,
-                    onNext = {
-                        viewModel.stopPlayback()
-                        viewModel.enterRecordingPhase()
-                    },
+                    onNext = viewModel::enterRecordingPhase,
+                )
+            }
+
+            composable(Screen.ImitatorHandoff.route) {
+                val phase = session.phase as GamePhase.ImitatorHandoff
+                RoleHandoffScreen(
+                    team = phase.team,
+                    roundNumber = phase.round,
+                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    player = checkNotNull(session.currentImitator),
+                    role = "نقش تقلیدکننده",
+                    instruction = "گوشی را فقط پس از آماده‌شدن به این بازیکن بدهید. " +
+                        "او صدای چالش را می‌شنود و سپس آن را تقلید می‌کند؛ نام آهنگ پنهان می‌ماند.",
+                    continueLabel = "من آماده‌ام · نمایش چالش",
+                    onContinue = viewModel::beginImitationStage,
                 )
             }
 
             composable(Screen.Record.route) {
                 val team = session.currentTeam
+                val context = LocalContext.current
+                val activity = context as? Activity
+                var microphonePermissionDeniedPermanently by
+                    rememberSaveable(session.id) { mutableStateOf(false) }
+                var microphonePermissionRequestCount by
+                    rememberSaveable(session.id) { mutableStateOf(0) }
+                val microphonePermissionGranted =
+                    lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) == PackageManager.PERMISSION_GRANTED
+                LaunchedEffect(microphonePermissionGranted) {
+                    if (microphonePermissionGranted) {
+                        microphonePermissionDeniedPermanently = false
+                        microphonePermissionRequestCount = 0
+                    }
+                }
+                val shouldShowMicrophoneRationale = !microphonePermissionGranted &&
+                    activity?.let {
+                        ActivityCompat.shouldShowRequestPermissionRationale(
+                            it,
+                            Manifest.permission.RECORD_AUDIO,
+                        )
+                    } == true
+                val microphonePermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) {
+                        microphonePermissionDeniedPermanently = false
+                        viewModel.startCountdownThenRecord()
+                    } else {
+                        microphonePermissionDeniedPermanently =
+                            microphonePermissionRequestCount > 1 &&
+                                activity?.let {
+                                    !ActivityCompat.shouldShowRequestPermissionRationale(
+                                        it,
+                                        Manifest.permission.RECORD_AUDIO,
+                                    )
+                                } == true
+                    }
+                }
                 RecordingScreen(
                     team = team,
                     roundNumber = roundNumber,
@@ -306,9 +380,51 @@ fun ReverseBeatRoot() {
                     countdown = countdown,
                     recordingState = recordingState,
                     processingState = processingState,
-                    onStartRecording = viewModel::startCountdownThenRecord,
-                    onStopRecording = viewModel::stopRecording,
-                    onConfirm = viewModel::enterGuessPhase,
+                    playerState = playerState,
+                    microphonePermissionGranted = microphonePermissionGranted,
+                    microphonePermissionDeniedPermanently = microphonePermissionDeniedPermanently,
+                    shouldShowMicrophoneRationale = shouldShowMicrophoneRationale,
+                    onStartRecording = {
+                        if (microphonePermissionGranted) {
+                            viewModel.startCountdownThenRecord()
+                        } else if (
+                            microphonePermissionRequestCount > 0 &&
+                            !shouldShowMicrophoneRationale
+                        ) {
+                            microphonePermissionDeniedPermanently = true
+                        } else {
+                            microphonePermissionRequestCount++
+                            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    onStopRecording = { viewModel.stopRecording() },
+                    onReviewRecording = viewModel::reviewRecording,
+                    onPausePlayback = viewModel::pausePlayback,
+                    onResumePlayback = viewModel::resumePlayback,
+                    onRetake = viewModel::retakeRecording,
+                    onRetryProcessing = viewModel::retryRecordingProcessing,
+                    onOpenAppSettings = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", context.packageName, null)
+                            },
+                        )
+                    },
+                    onAcceptRecording = viewModel::acceptRecording,
+                )
+            }
+
+            composable(Screen.GuesserHandoff.route) {
+                val phase = session.phase as GamePhase.GuesserHandoff
+                RoleHandoffScreen(
+                    team = phase.team,
+                    roundNumber = phase.round,
+                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    player = checkNotNull(session.currentGuesser),
+                    role = "نقش حدس‌زن",
+                    instruction = "گوشی را به حدس‌زن بدهید. نام آهنگ و هنرمند تا زمان ثبت حدس پنهان است.",
+                    continueLabel = "من آماده‌ام · شروع حدس",
+                    onContinue = viewModel::beginGuessPhase,
                 )
             }
 
@@ -330,17 +446,46 @@ fun ReverseBeatRoot() {
                     onSongAnswerChange = { songAnswer = it },
                     onArtistAnswerChange = { artistAnswer = it },
                     onPlayResult = viewModel::playDoubleReversed,
+                    onPausePlayback = viewModel::pausePlayback,
+                    onResumePlayback = viewModel::resumePlayback,
                     onSubmit = { viewModel.submitGuess(songAnswer, artistAnswer) },
+                )
+            }
+
+            composable(Screen.JudgeHandoff.route) {
+                val phase = session.phase as GamePhase.JudgeHandoff
+                val judge = checkNotNull(
+                    session.currentRound?.judgePlayerId?.let(session::playerById),
+                )
+                RoleHandoffScreen(
+                    team = phase.team,
+                    roundNumber = phase.round,
+                    totalTurns = session.teams.size * session.totalRoundsPerTeam,
+                    player = judge,
+                    role = "نقش داور",
+                    instruction = "حدس ثبت شده است. داور باید پاسخ را با آهنگ اصلی بررسی کند و امتیاز نوبت را انتخاب کند.",
+                    continueLabel = "من داورم · بررسی پاسخ",
+                    onContinue = viewModel::beginJudging,
                 )
             }
 
             composable(Screen.Scoring.route) {
                 ScoringScreen(
                     session = session,
+                    playerState = playerState,
                     onAwardScore = viewModel::awardScore,
                     onPlayOriginal = viewModel::playOriginalClip,
-                    onNextRound = viewModel::confirmRoundScore,
+                    onPausePlayback = viewModel::pausePlayback,
+                    onResumePlayback = viewModel::resumePlayback,
+                    onConfirmScore = viewModel::confirmRoundScore,
                     onEndGame = { showEndGameConfirmation = true },
+                )
+            }
+
+            composable(Screen.RoundResult.route) {
+                RoundResultScreen(
+                    session = session,
+                    onContinue = viewModel::advanceAfterRoundResult,
                 )
             }
 
@@ -399,15 +544,24 @@ fun ReverseBeatRoot() {
 
         if (showEndGameConfirmation && activeGameplay) {
             val isScoring = session.phase is GamePhase.Scoring
+            val gameWillBeComplete = session.isGameOver ||
+                (isScoring && session.willBeGameOverAfterCompleting(session.currentRound))
             AlertDialog(
                 onDismissRequest = { showEndGameConfirmation = false },
                 title = { Text("پایان بازی؟") },
                 text = {
                     Text(
-                        if (isScoring) {
-                            "نوبت امتیازدهی‌شده ثبت می‌شود و بازی پایان می‌یابد."
-                        } else {
-                            "بازی پایان می‌یابد؛ نوبت ناتمام فعلی در نتایج ثبت نمی‌شود."
+                        when {
+                            gameWillBeComplete && isScoring ->
+                                "با ثبت امتیاز فعلی، همهٔ نوبت‌های برنامه‌ریزی‌شده کامل می‌شوند و نتیجهٔ نهایی نمایش داده می‌شود."
+                            gameWillBeComplete ->
+                                "همهٔ نوبت‌های برنامه‌ریزی‌شده کامل شده‌اند؛ نتیجهٔ نهایی نمایش داده می‌شود."
+                            isScoring ->
+                                "امتیاز فعلی داور برای این نوبت ثبت می‌شود؛ بازی پیش از تکمیل همهٔ نوبت‌ها پایان می‌یابد."
+                            session.phase is GamePhase.RoundResult ->
+                                "نتیجهٔ تکمیل‌شده حفظ می‌شود؛ بازی پیش از تکمیل همهٔ نوبت‌ها پایان می‌یابد."
+                            else ->
+                                "بازی زودتر از موعد پایان می‌یابد؛ نوبت ناتمام فعلی در نتایج ثبت نمی‌شود."
                         }
                     )
                 },
@@ -418,7 +572,7 @@ fun ReverseBeatRoot() {
                             viewModel.endGame()
                         },
                     ) {
-                        Text("پایان بازی")
+                        Text(if (gameWillBeComplete) "نمایش نتیجهٔ نهایی" else "پایان زودهنگام")
                     }
                 },
                 dismissButton = {
@@ -436,10 +590,14 @@ sealed class Screen(val route: String) {
     data object Players : Screen("players")
     data object Lobby : Screen("lobby")
     data object SongSelect : Screen("song_select")
+    data object ImitatorHandoff : Screen("imitator_handoff")
     data object PlayForP1 : Screen("play_p1")
     data object Record : Screen("record")
+    data object GuesserHandoff : Screen("guesser_handoff")
     data object GuessP2 : Screen("guess_p2")
+    data object JudgeHandoff : Screen("judge_handoff")
     data object Scoring : Screen("scoring")
+    data object RoundResult : Screen("round_result")
     data object TurnTransition : Screen("turn_transition")
     data object Leaderboard : Screen("leaderboard")
     data object Tutorial : Screen("tutorial")

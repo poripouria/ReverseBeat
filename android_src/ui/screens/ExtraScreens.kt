@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Divider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -33,6 +33,7 @@ import com.reversebeat.domain.model.AudioPlayerState
 import com.reversebeat.domain.model.GameSession
 import com.reversebeat.domain.model.Player
 import com.reversebeat.domain.model.Team
+import com.reversebeat.domain.model.UiState
 import com.reversebeat.ui.components.GhostButton
 import com.reversebeat.ui.components.GlassCard
 import com.reversebeat.ui.components.PrimaryButton
@@ -43,6 +44,7 @@ import com.reversebeat.ui.theme.RbAccentPurple
 import com.reversebeat.ui.theme.RbBackground
 import com.reversebeat.ui.theme.RbBorder
 import com.reversebeat.ui.theme.RbGold
+import com.reversebeat.ui.theme.RbRed
 import com.reversebeat.ui.theme.RbTextMuted
 import com.reversebeat.ui.theme.RbTextPrimary
 
@@ -54,8 +56,10 @@ fun PlayForPlayer1Screen(
     imitator: Player,
     guesser: Player,
     playerState: AudioPlayerState,
+    processingState: UiState<String>,
     onPlay: () -> Unit,
-    onStop: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onManualSelection: () -> Unit,
     onPlayUnfiltered: () -> Unit,
     onNext: () -> Unit,
@@ -64,30 +68,38 @@ fun PlayForPlayer1Screen(
         modifier = Modifier
             .fillMaxSize()
             .background(RbBackground)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
         TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
         Spacer(Modifier.height(10.dp))
         ScreenHeader(
-            title = "🎧 نوبت تقلید: ${imitator.name}",
-            subtitle = "فقط ${imitator.name} این صدا را می‌شنود",
+            title = "🎧 چالش تقلید",
+            subtitle = "این مرحله فقط برای ${imitator.name} است",
         )
 
         Spacer(Modifier.height(20.dp))
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("نقش‌های این نوبت", color = RbTextMuted, fontSize = 11.sp)
-            Spacer(Modifier.height(6.dp))
+            Text("بازیکن فعال · تقلیدکننده", color = RbAccentPurple, fontSize = 12.sp)
             PlayerIdentityLabel(imitator)
-            PlayerIdentityLabel(guesser)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "صدای معکوس‌شده را گوش کن و همان ملودی را با صدای خودت تقلید کن. " +
+                    "نام آهنگ و خواننده در این مرحله نمایش داده نمی‌شود.",
+                color = RbTextPrimary,
+                fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("بعد از شنیدن کامل، ضبط صدایت آغاز می‌شود.", color = RbTextMuted, fontSize = 12.sp)
         }
 
         Spacer(Modifier.height(12.dp))
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("وضعیت پخش", color = RbTextMuted, fontSize = 11.sp)
+            Text("صدای چالش", color = RbTextMuted, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
 
             LinearProgressIndicator(
@@ -99,40 +111,106 @@ fun PlayForPlayer1Screen(
 
             Spacer(Modifier.height(14.dp))
 
+            Text(
+                text = when {
+                    playerState.isLoading -> "در حال آماده‌سازی صدای چالش…"
+                    playerState.errorMessage != null -> playerState.errorMessage
+                    playerState.isPlaying -> "در حال پخش؛ برای مکث، دکمه را بزن."
+                    playerState.isPaused -> "پخش مکث شده است؛ می‌توانی ادامه بدهی یا از ابتدا پخش کنی."
+                    playerState.isCompleted -> "صدای چالش کامل پخش شد."
+                    else -> "برای شنیدن چالش، پخش را شروع کن."
+                },
+                color = if (playerState.errorMessage != null) RbRed else RbTextMuted,
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!playerState.isPlaying) {
-                    GhostButton(text = "▶ پخش", onClick = onPlay, modifier = Modifier.weight(1f))
-                } else {
-                    GhostButton(text = "⏹ توقف", onClick = onStop, modifier = Modifier.weight(1f))
-                }
-                GhostButton(text = "↩ تکرار", onClick = onPlay, modifier = Modifier.weight(1f))
+                GhostButton(
+                    text = when {
+                        playerState.isPlaying -> "⏸ مکث"
+                        playerState.isPaused -> "▶ ادامه پخش"
+                        playerState.isCompleted -> "↩ پخش دوباره"
+                        else -> "▶ پخش چالش"
+                    },
+                    onClick = when {
+                        playerState.isPlaying -> onPause
+                        playerState.isPaused -> onResume
+                        else -> onPlay
+                    },
+                    enabled = !playerState.isLoading,
+                    modifier = Modifier.weight(1f),
+                )
+                GhostButton(
+                    text = "نسخهٔ بدون فیلتر",
+                    onClick = onPlayUnfiltered,
+                    enabled = !playerState.isPlaying &&
+                        !playerState.isLoading &&
+                        processingState !is UiState.Loading,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (processingState is UiState.Loading) {
+                Spacer(Modifier.height(8.dp))
+                CircularProgressIndicator(color = RbAccentPurple, modifier = Modifier.height(20.dp))
+                Text("در حال آماده‌سازی نسخهٔ جایگزین…", color = RbTextMuted, fontSize = 12.sp)
+            } else if (processingState is UiState.Error) {
+                Spacer(Modifier.height(8.dp))
+                Text(processingState.message, color = RbRed, fontSize = 12.sp)
             }
         }
 
-        Spacer(Modifier.weight(1f))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GhostButton(
-                text = "🔧 تغییر کلیپ",
-                onClick = onManualSelection,
-                modifier = Modifier.weight(1f),
-            )
-            GhostButton(
-                text = "بدون فیلتر",
-                onClick = onPlayUnfiltered,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
         Spacer(Modifier.height(12.dp))
-
+        GhostButton(
+            "🔧 تغییر کلیپ",
+            onClick = onManualSelection,
+            enabled = processingState !is UiState.Loading,
+        )
+        Spacer(Modifier.height(12.dp))
         PrimaryButton(
-            text = "ادامه →",
+            text = "صدای چالش تمام شد · رفتن به ضبط →",
             onClick = onNext,
-            modifier = Modifier.fillMaxWidth(),
+            enabled = playerState.isCompleted &&
+                !playerState.isLoading &&
+                processingState !is UiState.Loading,
         )
 
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun RoleHandoffScreen(
+    team: Team,
+    roundNumber: Int,
+    totalTurns: Int,
+    player: Player,
+    role: String,
+    instruction: String,
+    continueLabel: String,
+    onContinue: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
+        Spacer(Modifier.height(14.dp))
+        ScreenHeader(title = "📱 گوشی را به ${player.name} بدهید", subtitle = role)
+        Spacer(Modifier.height(18.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            PlayerIdentityLabel(player)
+            Spacer(Modifier.height(12.dp))
+            Text(instruction, color = RbTextPrimary, fontSize = 15.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton(
+            text = continueLabel,
+            onClick = onContinue,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -150,6 +228,8 @@ fun Player2GuessScreen(
     onSongAnswerChange: (String) -> Unit,
     onArtistAnswerChange: (String) -> Unit,
     onPlayResult: () -> Unit,
+    onPausePlayback: () -> Unit,
+    onResumePlayback: () -> Unit,
     onSubmit: () -> Unit,
 ) {
     Column(
@@ -164,21 +244,30 @@ fun Player2GuessScreen(
         Spacer(Modifier.height(10.dp))
 
         ScreenHeader(
-            title = "🤔 نوبت حدس: ${guesser.name}",
-            subtitle = "زمان باقی‌مانده: ${guessTimer}s",
+            title = "🤔 نوبت حدس",
+            subtitle = "بازیکن فعال: ${guesser.name}",
         )
 
         Spacer(Modifier.height(18.dp))
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("تقلیدکننده", color = RbTextMuted, fontSize = 11.sp)
             PlayerIdentityLabel(imitator)
+            Spacer(Modifier.height(8.dp))
+            Text("حدس‌زن", color = RbAccentPurple, fontSize = 11.sp)
             PlayerIdentityLabel(guesser)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "نام آهنگ و نام خواننده/هنرمند را وارد کن. پاسخ اصلی تا ثبت حدس پنهان می‌ماند.",
+                color = RbTextPrimary,
+                fontSize = 13.sp,
+            )
         }
 
         Spacer(Modifier.height(12.dp))
 
         GlassCard {
-            Text("پخش نتیجه", color = RbTextMuted, fontSize = 11.sp)
+            Text("شنیدن تقلید ${imitator.name}", color = RbTextMuted, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
 
             LinearProgressIndicator(
@@ -191,21 +280,57 @@ fun Player2GuessScreen(
             Spacer(Modifier.height(14.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostButton(text = "▶ پخش", onClick = onPlayResult, modifier = Modifier.weight(1f))
-                GhostButton(text = "⏹ توقف", onClick = { /* handled via ViewModel stop in host */ }, enabled = false, modifier = Modifier.weight(1f))
+                GhostButton(
+                    text = when {
+                        playerState.isPlaying -> "⏸ مکث"
+                        playerState.isPaused -> "▶ ادامه پخش"
+                        playerState.isCompleted -> "↩ پخش دوباره"
+                        else -> "▶ پخش تقلید"
+                    },
+                    onClick = when {
+                        playerState.isPlaying -> onPausePlayback
+                        playerState.isPaused -> onResumePlayback
+                        else -> onPlayResult
+                    },
+                    enabled = !playerState.isLoading,
+                    modifier = Modifier.weight(1f),
+                )
             }
+            Text(
+                text = when {
+                    playerState.isLoading -> "در حال آماده‌سازی صدا…"
+                    playerState.errorMessage != null -> playerState.errorMessage
+                    playerState.isPlaying -> "در حال پخش صدای تقلید."
+                    playerState.isPaused -> "پخش مکث شده است؛ می‌توانی ادامه بدهی."
+                    playerState.isCompleted -> "پخش تمام شد؛ می‌توانی دوباره گوش بدهی."
+                    else -> "برای شنیدن ضبط، پخش را بزن."
+                },
+                color = if (playerState.errorMessage != null) RbRed else RbTextMuted,
+                fontSize = 12.sp,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("شمارش ۳۰ ثانیه‌ای", color = RbTextPrimary, fontWeight = FontWeight.Medium)
+            Text(
+                "زمان فعلی: ${guessTimer}s · پایان شمارش حدس را خودکار ثبت نمی‌کند.",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
         }
 
         Spacer(Modifier.height(14.dp))
 
         GlassCard {
-            Text("حدس شما", color = RbTextMuted, fontSize = 11.sp)
+            Text("ثبت حدس", color = RbTextMuted, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
 
             OutlinedTextField(
                 value = songAnswer,
                 onValueChange = onSongAnswerChange,
-                placeholder = { Text("نام آهنگ", color = RbTextMuted) },
+                label = { Text("نام آهنگ (اختیاری)") },
+                placeholder = { Text("حدس نام آهنگ", color = RbTextMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = RbAccentPurple,
@@ -223,7 +348,8 @@ fun Player2GuessScreen(
             OutlinedTextField(
                 value = artistAnswer,
                 onValueChange = onArtistAnswerChange,
-                placeholder = { Text("نام خواننده/آرتیست", color = RbTextMuted) },
+                label = { Text("نام خواننده/هنرمند (اختیاری)") },
+                placeholder = { Text("حدس نام هنرمند", color = RbTextMuted) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = RbAccentPurple,
@@ -239,168 +365,11 @@ fun Player2GuessScreen(
 
         Spacer(Modifier.height(18.dp))
 
-        PrimaryButton(text = "ثبت حدس →", onClick = onSubmit)
-
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-fun ScoringScreen(
-    session: GameSession,
-    onAwardScore: (Int, Int) -> Unit,
-    onPlayOriginal: () -> Unit,
-    onNextRound: () -> Unit,
-    onEndGame: () -> Unit,
-) {
-    val team = session.currentTeam
-    val currentRound = session.currentRound
-    val score = currentRound?.scoreAwarded ?: 0
-    val roundNumber = currentRound?.roundNumber ?: (session.currentRoundIndex + 1)
-    val history = session.rounds
-        .filter { it.completed }
-        .sortedBy { it.roundNumber }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(RbBackground)
-            .padding(horizontal = 20.dp),
-    ) {
-        Spacer(Modifier.height(24.dp))
-        TeamBadge(
-            team = team,
-            roundNumber = roundNumber,
-            totalTurns = session.teams.size * session.totalRoundsPerTeam,
+        PrimaryButton(
+            text = "ثبت حدس و تحویل گوشی به داور →",
+            onClick = onSubmit,
+            enabled = !playerState.isLoading,
         )
-        Spacer(Modifier.height(10.dp))
-        ScreenHeader(
-            title = "✅ امتیازدهی",
-            subtitle = "تقلید: ${session.currentImitator?.name}  ·  حدس: ${session.currentGuesser?.name}",
-        )
-
-        Spacer(Modifier.height(18.dp))
-
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            session.currentImitator?.let { PlayerIdentityLabel(it) }
-            session.currentGuesser?.let { PlayerIdentityLabel(it) }
-            val judge = currentRound?.judgePlayerId?.let(session::playerById)
-            if (judge != null) {
-                Spacer(Modifier.height(8.dp))
-                Text("داور این نوبت", color = RbGold, fontSize = 12.sp)
-                PlayerIdentityLabel(judge)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("امتیاز راند", color = RbTextMuted, fontSize = 11.sp)
-            Spacer(Modifier.height(10.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(RbAccentPurple.copy(alpha = 0.10f))
-                    .padding(vertical = 18.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "$score",
-                    color = RbTextPrimary,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostButton(
-                    text = "−1",
-                    onClick = { onAwardScore(team.id, -1) },
-                    enabled = score > 0,
-                    modifier = Modifier.weight(1f),
-                )
-                GhostButton(
-                    text = "+1",
-                    onClick = { onAwardScore(team.id, 1) },
-                    enabled = score < 3,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Divider(color = RbBorder, thickness = 0.5.dp)
-            Spacer(Modifier.height(8.dp))
-
-            GhostButton(
-                text = "▶ اصل آهنگ",
-                onClick = onPlayOriginal,
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                text = "توجه: امتیاز نهایی در لیدربورد بر اساس راندها محاسبه می‌شود.",
-                color = RbTextMuted,
-                fontSize = 12.sp,
-            )
-        }
-
-        if (history.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("تاریخچه راندها", color = RbTextMuted, fontSize = 11.sp)
-                Spacer(Modifier.height(10.dp))
-                history.forEachIndexed { index, round ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text(
-                                text = "راند ${round.roundNumber} · ${round.team.displayName}",
-                                color = RbTextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            val guess = round.player2Answer?.takeIf { it.isNotBlank() }
-                            if (guess != null) {
-                                Text("حدس: $guess", color = RbTextMuted, fontSize = 12.sp)
-                            }
-                        }
-                        Text(
-                            text = "${round.scoreAwarded}",
-                            color = RbGold,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                    if (index < history.size - 1) {
-                        Spacer(Modifier.height(8.dp))
-                        Divider(color = RbBorder, thickness = 0.5.dp)
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.weight(1f))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PrimaryButton(
-                text = "🎵 راند بعدی",
-                onClick = onNextRound,
-                modifier = Modifier.weight(1f),
-            )
-            GhostButton(
-                text = "پایان بازی",
-                onClick = onEndGame,
-                modifier = Modifier.weight(1f),
-            )
-        }
 
         Spacer(Modifier.height(24.dp))
     }

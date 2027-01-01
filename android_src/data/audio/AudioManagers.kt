@@ -19,6 +19,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -40,40 +41,93 @@ class AudioPlayerManager @Inject constructor(
     // ── Play a local file path ─────────────────────────────────────────────────
     fun play(filePath: String) {
         release()
-        player = ExoPlayer.Builder(context).build().also { exo ->
-            exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(filePath))))
-            exo.prepare()
-            exo.playWhenReady = true
+        _state.value = AudioPlayerState(isLoading = true)
+        try {
+            player = ExoPlayer.Builder(context).build().also { exo ->
+                exo.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        _state.value = _state.value.copy(
+                            isPlaying = isPlaying,
+                            isPaused = !isPlaying &&
+                                exo.playbackState == Player.STATE_READY &&
+                                !exo.playWhenReady,
+                        )
+                        if (isPlaying) startProgressPolling(exo)
+                        else progressJob?.cancel()
+                    }
 
-            exo.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    _state.value = _state.value.copy(isPlaying = isPlaying)
-                    if (isPlaying) startProgressPolling(exo)
-                    else progressJob?.cancel()
-                }
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        when (playbackState) {
+                            Player.STATE_READY -> {
+                                _state.value = _state.value.copy(
+                                    isLoading = false,
+                                    durationMs = exo.duration.coerceAtLeast(0L),
+                                )
+                            }
+                            Player.STATE_ENDED -> {
+                                _state.value = _state.value.copy(
+                                    isPlaying = false,
+                                    isLoading = false,
+                                    progressFraction = 1f,
+                                    isCompleted = true,
+                                )
+                                progressJob?.cancel()
+                            }
+                        }
+                    }
 
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_ENDED) {
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        progressJob?.cancel()
                         _state.value = _state.value.copy(
                             isPlaying = false,
-                            progressFraction = 1f,
+                            isLoading = false,
+                            errorMessage = "پخش فایل صوتی انجام نشد. دوباره تلاش کنید.",
                         )
-                        progressJob?.cancel()
                     }
-                }
-            })
+                })
 
+                exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(filePath))))
+                exo.prepare()
+                exo.playWhenReady = true
+            }
+        } catch (_: Exception) {
+            player?.release()
+            player = null
             _state.value = AudioPlayerState(
-                isPlaying = true,
-                durationMs = exo.duration.coerceAtLeast(0L),
+                errorMessage = "فایل صوتی برای پخش در دسترس نیست. دوباره تلاش کنید.",
             )
         }
+    }
+
+    fun reportPlaybackError(message: String) {
+        progressJob?.cancel()
+        _state.value = AudioPlayerState(errorMessage = message)
+    }
+
+    fun reportPlaybackLoading() {
+        release()
+        _state.value = AudioPlayerState(isLoading = true)
     }
 
     fun stop() {
         progressJob?.cancel()
         player?.stop()
         _state.value = AudioPlayerState()
+    }
+
+    fun pause() {
+        val activePlayer = player ?: return
+        if (!activePlayer.isPlaying) return
+        activePlayer.pause()
+        _state.value = _state.value.copy(isPlaying = false, isPaused = true)
+    }
+
+    fun resume() {
+        val activePlayer = player ?: return
+        if (!_state.value.isPaused) return
+        activePlayer.play()
+        _state.value = _state.value.copy(isPlaying = true, isPaused = false)
+        startProgressPolling(activePlayer)
     }
 
     fun release() {
@@ -119,8 +173,10 @@ class AudioRecorderManager @Inject constructor(
         .coerceAtLeast(4096)
 
     fun startRecording() {
+        if (_state.value.isRecording) return
         recordJob?.cancel()
-        recordingResult = CompletableDeferred()
+        val result = CompletableDeferred<String>()
+        recordingResult = result
         _state.value = RecordingState(isRecording = true)
 
         recordJob = scope.launch {
@@ -130,23 +186,29 @@ class AudioRecorderManager @Inject constructor(
             )
             val allPcm = mutableListOf<Short>()
             val waveformBuffer = mutableListOf<Float>()
-            val startTime = System.currentTimeMillis()
-
-            val recorder = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                sampleRate,
-                channelConfig,
-                audioFormat,
-                bufferSize,
-            )
-            audioRecord = recorder
-            recorder.startRecording()
-
-            val readBuf = ShortArray(bufferSize / 2)
-
+            var recorder: AudioRecord? = null
             try {
+                val activeRecorder = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    sampleRate,
+                    channelConfig,
+                    audioFormat,
+                    bufferSize,
+                )
+                recorder = activeRecorder
+                audioRecord = activeRecorder
+                if (activeRecorder.state != AudioRecord.STATE_INITIALIZED) {
+                    throw IOException("Microphone did not initialize.")
+                }
+                activeRecorder.startRecording()
+                if (activeRecorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw IOException("Microphone did not start.")
+                }
+
+                val startTime = System.currentTimeMillis()
+                val readBuf = ShortArray(bufferSize / 2)
                 while (isActive && _state.value.isRecording) {
-                    val read = recorder.read(readBuf, 0, readBuf.size)
+                    val read = activeRecorder.read(readBuf, 0, readBuf.size)
                     if (read > 0) {
                         allPcm.addAll(readBuf.take(read))
 
@@ -160,15 +222,25 @@ class AudioRecorderManager @Inject constructor(
                             durationMs = elapsed,
                             waveformData = waveformBuffer.takeLast(28),
                         )
+                    } else if (read < 0) {
+                        throw IOException("Microphone input stopped unexpectedly.")
+                    } else {
+                        delay(10)
                     }
                 }
-            } finally {
-                recorder.stop()
-                recorder.release()
+
+                if (allPcm.isEmpty()) {
+                    throw IOException("No usable audio was recorded.")
+                }
+                activeRecorder.stop()
+                activeRecorder.release()
+                recorder = null
                 audioRecord = null
 
-                // Write WAV
                 writeWav(allPcm.toShortArray(), outputFile)
+                if (outputFile.length() <= 44L) {
+                    throw IOException("Recording file is empty.")
+                }
 
                 _state.value = RecordingState(
                     isRecording = false,
@@ -176,16 +248,55 @@ class AudioRecorderManager @Inject constructor(
                     durationMs = System.currentTimeMillis() - startTime,
                     savedPath = outputFile.absolutePath,
                     waveformData = waveformBuffer.takeLast(28),
+                    wasInterrupted = _state.value.wasInterrupted,
                 )
-                recordingResult?.complete(outputFile.absolutePath)
+                result.complete(outputFile.absolutePath)
+            } catch (e: CancellationException) {
+                outputFile.delete()
+                throw e
+            } catch (e: Exception) {
+                if (!isActive) {
+                    outputFile.delete()
+                    throw CancellationException("Recording was cancelled.")
+                }
+                outputFile.delete()
+                val wasInterrupted = _state.value.wasInterrupted
+                val message = when (e) {
+                    is SecurityException -> "برای ضبط، مجوز میکروفون را فعال کنید."
+                    else -> "ضبط صدای قابل استفاده انجام نشد. مجوز میکروفون و ورودی صدا را بررسی کنید."
+                }
+                _state.value = RecordingState(
+                    errorMessage = message,
+                    wasInterrupted = wasInterrupted,
+                )
+                result.completeExceptionally(IOException(message, e))
+            } finally {
+                recorder?.let { activeRecorder ->
+                    if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        try {
+                            activeRecorder.stop()
+                        } catch (_: IllegalStateException) {
+                            Unit
+                        }
+                    }
+                    try {
+                        activeRecorder.release()
+                    } catch (_: IllegalStateException) {
+                        Unit
+                    }
+                }
+                audioRecord = null
             }
         }
     }
 
-    suspend fun stopRecording(): String? {
+    suspend fun stopRecording(interrupted: Boolean = false): String? {
+        val result = recordingResult ?: return null
+        if (interrupted) {
+            _state.value = _state.value.copy(wasInterrupted = true)
+        }
         _state.value = _state.value.copy(isRecording = false)
-        // recordJob will exit the while loop and finalize, then complete the path.
-        return recordingResult?.await()
+        return result.await()
     }
 
     fun release() {

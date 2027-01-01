@@ -1,0 +1,371 @@
+package com.reversebeat.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Divider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.Composable
+import com.reversebeat.domain.model.AudioPlayerState
+import com.reversebeat.domain.model.GameSession
+import com.reversebeat.domain.model.Round
+import com.reversebeat.ui.components.GhostButton
+import com.reversebeat.ui.components.GlassCard
+import com.reversebeat.ui.components.PlayerIdentityLabel
+import com.reversebeat.ui.components.PrimaryButton
+import com.reversebeat.ui.components.ScreenHeader
+import com.reversebeat.ui.components.TeamBadge
+import com.reversebeat.ui.theme.RbAccentPurple
+import com.reversebeat.ui.theme.RbBackground
+import com.reversebeat.ui.theme.RbBorder
+import com.reversebeat.ui.theme.RbGold
+import com.reversebeat.ui.theme.RbRed
+import com.reversebeat.ui.theme.RbTextMuted
+import com.reversebeat.ui.theme.RbTextPrimary
+
+@Composable
+fun ScoringScreen(
+    session: GameSession,
+    playerState: AudioPlayerState,
+    onAwardScore: (Int, Int) -> Unit,
+    onPlayOriginal: () -> Unit,
+    onPausePlayback: () -> Unit,
+    onResumePlayback: () -> Unit,
+    onConfirmScore: () -> Unit,
+    onEndGame: () -> Unit,
+) {
+    val round = session.currentRound
+    val team = round?.team ?: session.currentTeam
+    val judge = round?.judgePlayerId?.let(session::playerById)
+    val imitator = round?.let(session::imitatorFor)
+    val guesser = round?.let(session::guesserFor)
+    val score = round?.scoreAwarded ?: 0
+    val teamScore = session.rankedTeams().firstOrNull { it.first.id == team.id }?.second ?: 0
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(24.dp))
+        TeamBadge(
+            team = team,
+            roundNumber = round?.roundNumber ?: (session.currentRoundIndex + 1),
+            totalTurns = session.teams.size * session.totalRoundsPerTeam,
+        )
+        Spacer(Modifier.height(10.dp))
+        ScreenHeader(
+            title = "⚖️ داوری نوبت",
+            subtitle = judge?.let { "داور این نوبت: ${it.name}" } ?: "داور این نوبت",
+        )
+
+        Spacer(Modifier.height(14.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("نقش‌های ثبت‌شده", color = RbTextMuted, fontSize = 11.sp)
+            imitator?.let {
+                Text("تقلیدکننده", color = RbTextMuted, fontSize = 11.sp)
+                PlayerIdentityLabel(it)
+            }
+            guesser?.let {
+                Text("حدس‌زن", color = RbTextMuted, fontSize = 11.sp)
+                PlayerIdentityLabel(it)
+            }
+            judge?.let {
+                Text("داور", color = RbGold, fontSize = 11.sp)
+                PlayerIdentityLabel(it)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("حدس ثبت‌شده", color = RbTextMuted, fontSize = 11.sp)
+            Text("آهنگ: ${round?.player2Answer.displayOrMissing()}", color = RbTextPrimary, fontSize = 14.sp)
+            Text("هنرمند: ${round?.player2Artist.displayOrMissing()}", color = RbTextPrimary, fontSize = 14.sp)
+            Divider(color = RbBorder, modifier = Modifier.padding(vertical = 8.dp))
+            Text("اطلاعات پاسخ اصلی", color = RbTextMuted, fontSize = 11.sp)
+            Text(
+                "عنوان/نام فایل آهنگ: ${round?.songFile?.displayName ?: "در دسترس نیست"}",
+                color = RbTextPrimary,
+                fontSize = 14.sp,
+            )
+            Text(
+                "نام هنرمند در داده‌های فعلی بازی ذخیره نمی‌شود.",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { playerState.progressFraction.coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+            Text(
+                when {
+                    playerState.isLoading -> "در حال آماده‌سازی بخش اصلی آهنگ…"
+                    playerState.errorMessage != null -> playerState.errorMessage
+                    playerState.isPlaying -> "در حال پخش بخش اصلی آهنگ"
+                    playerState.isPaused -> "پخش آهنگ اصلی مکث شده است."
+                    playerState.isCompleted -> "پخش بخش اصلی تمام شد."
+                    else -> "داور می‌تواند برای بررسی، بخش اصلی را پخش کند."
+                },
+                color = if (playerState.errorMessage != null) RbRed else RbTextMuted,
+                fontSize = 12.sp,
+            )
+            GhostButton(
+                text = when {
+                    playerState.isPlaying -> "⏸ مکث پخش"
+                    playerState.isPaused -> "▶ ادامه پخش"
+                    playerState.isCompleted -> "↩ پخش دوبارهٔ بخش اصلی"
+                    else -> "▶ پخش بخش اصلی"
+                },
+                onClick = when {
+                    playerState.isPlaying -> onPausePlayback
+                    playerState.isPaused -> onResumePlayback
+                    else -> onPlayOriginal
+                },
+                enabled = !playerState.isLoading && round?.selectedClip != null,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("امتیاز داور", color = RbTextMuted, fontSize = 11.sp)
+            Text(
+                "$score از ۳ امتیاز",
+                color = RbTextPrimary,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "در این نسخه، داور می‌تواند امتیاز ۰ تا ۳ را انتخاب کند؛ معیار دقیق هر امتیاز " +
+                    "و وضعیت درست/نادرست جداگانه در قواعد بازی تعریف یا ذخیره نشده است.",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton(
+                    text = "−۱",
+                    onClick = { onAwardScore(team.id, -1) },
+                    enabled = score > 0 && !playerState.isLoading && !playerState.isPlaying,
+                    modifier = Modifier.weight(1f),
+                )
+                GhostButton(
+                    text = "+۱",
+                    onClick = { onAwardScore(team.id, 1) },
+                    enabled = score < 3 && !playerState.isLoading && !playerState.isPlaying,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                "مجموع تیم پس از تأیید این امتیاز: $teamScore",
+                color = RbGold,
+                fontSize = 13.sp,
+            )
+        }
+
+        if (round != null) {
+            CompletedRoundHistory(session = session, excludeRound = round.roundNumber)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton(
+            text = "تأیید امتیاز و نمایش نتیجه",
+            onClick = onConfirmScore,
+            enabled = round != null &&
+                !round.completed &&
+                !playerState.isLoading &&
+                !playerState.isPlaying,
+        )
+        GhostButton(
+            text = if (session.willBeGameOverAfterCompleting(round)) {
+                "ثبت امتیاز و پایان بازی"
+            } else {
+                "پایان زودهنگام بازی"
+            },
+            onClick = onEndGame,
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun RoundResultScreen(
+    session: GameSession,
+    onContinue: () -> Unit,
+) {
+    val round = session.currentRound
+    val team = round?.team ?: session.currentTeam
+    val imitator = round?.let(session::imitatorFor)
+    val guesser = round?.let(session::guesserFor)
+    val judge = round?.judgePlayerId?.let(session::playerById)
+    val teamScore = session.rankedTeams().firstOrNull { it.first.id == team.id }?.second ?: 0
+    val nextTeam = if (session.isGameOver || session.teams.isEmpty()) {
+        null
+    } else {
+        session.teams[(session.currentTeamIndex + 1) % session.teams.size]
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RbBackground)
+            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(24.dp))
+        TeamBadge(
+            team = team,
+            roundNumber = round?.roundNumber ?: (session.currentRoundIndex + 1),
+            totalTurns = session.teams.size * session.totalRoundsPerTeam,
+        )
+        Spacer(Modifier.height(10.dp))
+        ScreenHeader(title = "نتیجهٔ نوبت", subtitle = team.displayName)
+
+        Spacer(Modifier.height(14.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("بازیکنان این نوبت", color = RbTextMuted, fontSize = 11.sp)
+            imitator?.let {
+                Text("تقلیدکننده", color = RbTextMuted, fontSize = 11.sp)
+                PlayerIdentityLabel(it)
+            }
+            guesser?.let {
+                Text("حدس‌زن", color = RbTextMuted, fontSize = 11.sp)
+                PlayerIdentityLabel(it)
+            }
+            judge?.let {
+                Text("داور", color = RbGold, fontSize = 11.sp)
+                PlayerIdentityLabel(it)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("پاسخ ثبت‌شده", color = RbTextMuted, fontSize = 11.sp)
+            Text("آهنگ: ${round?.player2Answer.displayOrMissing()}", color = RbTextPrimary, fontSize = 14.sp)
+            Text("هنرمند: ${round?.player2Artist.displayOrMissing()}", color = RbTextPrimary, fontSize = 14.sp)
+            Divider(color = RbBorder, modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                "عنوان/نام فایل پاسخ اصلی: ${round?.songFile?.displayName ?: "در دسترس نیست"}",
+                color = RbTextPrimary,
+                fontSize = 14.sp,
+            )
+            Text(
+                "نام هنرمند در مدل بازی ذخیره نشده است؛ نتیجه، امتیاز انتخاب‌شده توسط داور است.",
+                color = RbTextMuted,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "امتیاز داور: ${round?.scoreAwarded ?: 0} از ۳",
+                color = RbAccentPurple,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text("مجموع امتیاز ${team.displayName}: $teamScore", color = RbGold, fontSize = 15.sp)
+        }
+
+        CompletedRoundHistory(session = session)
+        nextTeam?.let {
+            Spacer(Modifier.height(12.dp))
+            GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbAccentPurple.copy(alpha = 0.45f)) {
+                Text("گوشی را به تیم بعدی بدهید", color = RbAccentPurple, fontWeight = FontWeight.SemiBold)
+                Text(it.displayName, color = RbTextPrimary, fontSize = 15.sp)
+                session.imitatorFor(it)?.let { player ->
+                    Text("تقلیدکنندهٔ بعدی", color = RbTextMuted, fontSize = 11.sp)
+                    PlayerIdentityLabel(player)
+                }
+                session.guesserFor(it)?.let { player ->
+                    Text("حدس‌زن بعدی", color = RbTextMuted, fontSize = 11.sp)
+                    PlayerIdentityLabel(player)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton(
+            text = if (session.isGameOver) "مشاهدهٔ نتیجهٔ نهایی →" else "تأیید نتیجه و تحویل گوشی →",
+            onClick = onContinue,
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun CompletedRoundHistory(
+    session: GameSession,
+    excludeRound: Int? = null,
+) {
+    val rounds = session.rounds
+        .filter { it.completed && it.roundNumber != excludeRound }
+        .sortedBy { it.roundNumber }
+    if (rounds.isEmpty()) return
+
+    Spacer(Modifier.height(14.dp))
+    Text("تاریخچهٔ نوبت‌های ثبت‌شده", color = RbTextMuted, fontSize = 12.sp)
+    rounds.forEach { round ->
+        Spacer(Modifier.height(8.dp))
+        RoundHistoryCard(session, round)
+    }
+}
+
+@Composable
+private fun RoundHistoryCard(session: GameSession, round: Round) {
+    val imitator = session.imitatorFor(round)
+    val guesser = session.guesserFor(round)
+    val judge = round.judgePlayerId?.let(session::playerById)
+    val teamScoreAtRound = session.rounds
+        .filter {
+            it.team.id == round.team.id &&
+                it.completed &&
+                it.roundNumber <= round.roundNumber
+        }
+        .sumOf { it.scoreAwarded }
+
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Text("نوبت ${round.roundNumber} · ${round.team.displayName}", color = RbTextPrimary, fontWeight = FontWeight.Medium)
+        Text(
+            "امتیاز داور: ${round.scoreAwarded} · مجموع تیم تا این نوبت: $teamScoreAtRound",
+            color = RbGold,
+            fontSize = 12.sp,
+        )
+        imitator?.let {
+            Text("تقلید", color = RbTextMuted, fontSize = 10.sp)
+            PlayerIdentityLabel(it)
+        }
+        guesser?.let {
+            Text("حدس", color = RbTextMuted, fontSize = 10.sp)
+            PlayerIdentityLabel(it)
+        }
+        judge?.let {
+            Text("داور: ${it.name}", color = RbTextMuted, fontSize = 11.sp)
+        }
+        Text("حدس آهنگ: ${round.player2Answer.displayOrMissing()}", color = RbTextPrimary, fontSize = 12.sp)
+        Text("حدس هنرمند: ${round.player2Artist.displayOrMissing()}", color = RbTextPrimary, fontSize = 12.sp)
+        Text(
+            "نام فایل پاسخ اصلی: ${round.songFile?.displayName ?: "در دسترس نیست"}",
+            color = RbTextMuted,
+            fontSize = 12.sp,
+        )
+    }
+}
+
+private fun String?.displayOrMissing(): String =
+    this?.takeIf { it.isNotBlank() } ?: "ثبت نشده"

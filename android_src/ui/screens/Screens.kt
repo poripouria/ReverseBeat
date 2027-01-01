@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.blur
@@ -189,33 +190,54 @@ fun RecordingScreen(
     countdown: Int,
     recordingState: RecordingState,
     processingState: UiState<String>,
+    playerState: AudioPlayerState,
+    microphonePermissionGranted: Boolean,
+    microphonePermissionDeniedPermanently: Boolean,
+    shouldShowMicrophoneRationale: Boolean,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
-    onConfirm: () -> Unit,
+    onReviewRecording: () -> Unit,
+    onPausePlayback: () -> Unit,
+    onResumePlayback: () -> Unit,
+    onRetake: () -> Unit,
+    onRetryProcessing: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onAcceptRecording: () -> Unit,
 ) {
+    var showRetakeConfirmation by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(RbBackground)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
         TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
         Spacer(Modifier.height(8.dp))
         ScreenHeader(
-            title = "🎙 ضبط صدای ${player.name}",
-            subtitle = "تقلید کن؛ سپس ${guesser.name} حدس می‌زند",
+            title = "🎙 ضبط تقلید",
+            subtitle = "بازیکن فعال: ${player.name}",
         )
 
         Spacer(Modifier.height(12.dp))
         GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Text("تقلیدکننده", color = RbAccentPurple, fontSize = 11.sp)
             PlayerIdentityLabel(player)
+            Spacer(Modifier.height(8.dp))
+            Text("حدس‌زن بعدی", color = RbTextMuted, fontSize = 11.sp)
             PlayerIdentityLabel(guesser)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "صدایت ضبط می‌شود و پس از تأیید، حدس‌زن به آن گوش می‌دهد. " +
+                    "ضبط با زدن «توقف» تمام می‌شود؛ محدودیت زمانی خودکار وجود ندارد.",
+                color = RbTextPrimary,
+                fontSize = 13.sp,
+            )
         }
         Spacer(Modifier.height(20.dp))
 
-        // ── Countdown / Recording display ──────────────────────
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -224,7 +246,9 @@ fun RecordingScreen(
                 AnimatedContent(
                     targetState = when {
                         countdown > 0 -> countdown.toString()
-                        recordingState.isComplete -> "✅"
+                        processingState is UiState.Loading -> "…"
+                        recordingState.errorMessage != null -> "!"
+                        recordingState.isComplete -> "✓"
                         recordingState.isRecording -> "🎙"
                         else -> "آماده"
                     },
@@ -232,8 +256,8 @@ fun RecordingScreen(
                 ) { state ->
                     Text(
                         text = state,
-                        fontSize = if (state.length == 1 && state[0].isDigit()) 64.sp else 48.sp,
-                        color = RbAccentPurple,
+                        fontSize = if (state.length == 1 && state[0].isDigit()) 56.sp else 42.sp,
+                        color = if (recordingState.isRecording) RbRed else RbAccentPurple,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -242,64 +266,177 @@ fun RecordingScreen(
 
                 Text(
                     text = when {
-                        countdown > 0 -> "آماده شو..."
-                        processingState is UiState.Loading -> "در حال ساخت نسخه معکوس..."
-                        processingState is UiState.Error -> "❌ ${processingState.message}"
-                        recordingState.isRecording -> "در حال ضبط... ${recordingState.durationMs / 1000}s"
-                        recordingState.isComplete -> "✅ ضبط کامل شد"
-                        else -> "دکمه ضبط را فشار بده"
+                        countdown > 0 -> "آماده شو؛ شمارش سه‌مرحله‌ای"
+                        recordingState.isRecording ->
+                            "● در حال ضبط · ${recordingState.durationMs / 1000}s · برای پایان توقف را بزن"
+                        processingState is UiState.Loading -> "در حال ذخیره و آماده‌سازی ضبط…"
+                        recordingState.errorMessage != null -> recordingState.errorMessage
+                        processingState is UiState.Error -> processingState.message
+                        recordingState.isComplete && recordingState.wasInterrupted ->
+                            "ضبط هنگام خروج موقت برنامه متوقف شد؛ فایل برای بازبینی حفظ شده است."
+                        recordingState.isComplete && processingState is UiState.Success ->
+                            "ضبط ذخیره و برای بازبینی آماده است."
+                        recordingState.isComplete -> "ضبط ذخیره شده است."
+                        else -> "برای آغاز، ضبط را شروع کن."
                     },
-                    color = RbTextMuted,
-                    fontSize = 14.sp,
+                    color = when {
+                        recordingState.isRecording || recordingState.errorMessage != null ||
+                            processingState is UiState.Error -> RbRed
+                        recordingState.isComplete && processingState is UiState.Success -> RbGreen
+                        else -> RbTextMuted
+                    },
+                    fontSize = 13.sp,
                 )
 
                 Spacer(Modifier.height(20.dp))
 
-                // Waveform visualizer
                 WaveformVisualizer(
                     waveformData = recordingState.waveformData,
                     isActive = recordingState.isRecording,
                     modifier = Modifier.fillMaxWidth().height(60.dp),
                 )
+                if (recordingState.isComplete && recordingState.durationMs > 0L) {
+                    Text(
+                        "مدت ضبط: ${recordingState.durationMs / 1000}s",
+                        color = RbTextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+
+        if (!microphonePermissionGranted) {
+            Spacer(Modifier.height(12.dp))
+            GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbGold.copy(alpha = 0.5f)) {
+                Text("برای ضبط، دسترسی میکروفون لازم است.", color = RbTextPrimary, fontSize = 13.sp)
+                if (microphonePermissionDeniedPermanently) {
+                    Text(
+                        "دسترسی رد شده است؛ آن را از تنظیمات برنامه فعال کنید.",
+                        color = RbTextMuted,
+                        fontSize = 12.sp,
+                    )
+                    GhostButton("باز کردن تنظیمات برنامه", onClick = onOpenAppSettings)
+                } else {
+                    Text(
+                        if (shouldShowMicrophoneRationale) {
+                            "برای ضبط تقلید، اجازهٔ میکروفون را بدهید."
+                        } else {
+                            "درخواست مجوز فقط هنگام شروع ضبط نمایش داده می‌شود."
+                        },
+                        color = RbTextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
             }
         }
 
         Spacer(Modifier.height(16.dp))
 
-        // ── Controls ───────────────────────────────────────────
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (!recordingState.isRecording && !recordingState.isComplete) {
+        when {
+            countdown > 0 -> {
+                Text("آماده‌سازی ضبط…", color = RbTextMuted, fontSize = 13.sp)
+            }
+            recordingState.isRecording -> {
                 GhostButton(
-                    text = "⏺ شروع ضبط",
-                    onClick = onStartRecording,
-                    enabled = countdown == 0,
-                    modifier = Modifier.weight(1f),
-                )
-            } else if (recordingState.isRecording) {
-                GhostButton(
-                    text = "⏹ توقف",
+                    text = "⏹ توقف و بازبینی",
                     onClick = onStopRecording,
-                    modifier = Modifier.weight(1f),
                 )
             }
-            GhostButton(
-                text = "↩ تکرار",
-                onClick = onStartRecording,
-                enabled = !recordingState.isRecording,
-                modifier = Modifier.weight(1f),
-            )
+            processingState is UiState.Loading -> {
+                CircularProgressIndicator(color = RbAccentPurple, modifier = Modifier.height(24.dp))
+                Text("ضبط در حال آماده‌سازی است؛ صفحه را ترک نکنید.", color = RbTextMuted, fontSize = 12.sp)
+            }
+            recordingState.isComplete -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GhostButton(
+                        text = when {
+                            playerState.isPlaying -> "⏸ مکث بازبینی"
+                            playerState.isPaused -> "▶ ادامه بازبینی"
+                            playerState.isCompleted -> "↩ بازبینی دوباره"
+                            else -> "▶ بازبینی صدای ضبط‌شده"
+                        },
+                        onClick = when {
+                            playerState.isPlaying -> onPausePlayback
+                            playerState.isPaused -> onResumePlayback
+                            else -> onReviewRecording
+                        },
+                        enabled = !playerState.isLoading,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostButton(
+                        text = "↻ ضبط دوباره",
+                        onClick = { showRetakeConfirmation = true },
+                        enabled = processingState !is UiState.Loading &&
+                            !playerState.isPlaying &&
+                            !playerState.isLoading,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (processingState is UiState.Error) {
+                    GhostButton(
+                        text = "تلاش دوباره برای آماده‌سازی",
+                        onClick = onRetryProcessing,
+                    )
+                }
+            }
+            else -> {
+                PrimaryButton(
+                    text = when {
+                        countdown > 0 -> "آماده‌سازی…"
+                        !microphonePermissionGranted -> "🎙 مجوز میکروفون و شروع ضبط"
+                        else -> "⏺ شروع ضبط"
+                    },
+                    onClick = onStartRecording,
+                    enabled = countdown == 0 &&
+                        !playerState.isLoading &&
+                        !microphonePermissionDeniedPermanently,
+                )
+            }
         }
 
-        Spacer(Modifier.weight(1f))
+        if (playerState.errorMessage != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(playerState.errorMessage, color = RbRed, fontSize = 12.sp)
+        } else if (recordingState.isComplete && playerState.isCompleted) {
+            Spacer(Modifier.height(8.dp))
+            Text("بازبینی ضبط تمام شد.", color = RbGreen, fontSize = 12.sp)
+        }
 
+        Spacer(Modifier.height(12.dp))
         PrimaryButton(
-            text = "تایید و ادامه →",
-            onClick = onConfirm,
-            enabled = recordingState.isComplete && processingState is UiState.Success,
+            text = "تأیید ضبط و تحویل گوشی به حدس‌زن →",
+            onClick = onAcceptRecording,
+            enabled = recordingState.isComplete &&
+                processingState is UiState.Success &&
+                !playerState.isPlaying &&
+                !playerState.isLoading,
         )
+
+        if (showRetakeConfirmation) {
+            AlertDialog(
+                onDismissRequest = { showRetakeConfirmation = false },
+                title = { Text("ضبط دوباره؟") },
+                text = { Text("ضبط فعلی جایگزین می‌شود. اگر هنوز می‌خواهی آن را بازبینی کنی، بازگرد.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showRetakeConfirmation = false
+                            onRetake()
+                        },
+                    ) {
+                        Text("جایگزینی با ضبط تازه")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRetakeConfirmation = false }) {
+                        Text("نگه‌داشتن ضبط فعلی")
+                    }
+                },
+            )
+        }
 
         Spacer(Modifier.height(24.dp))
     }
@@ -315,10 +452,11 @@ fun LeaderboardScreen(
     onPlayAgain: () -> Unit,
 ) {
     val ranked = session.rankedTeams()
-    val winner = ranked.firstOrNull()
+    val leaders = session.leadingTeams()
+    val isTied = leaders.size > 1
 
     Box(modifier = Modifier.fillMaxSize().background(RbBackground)) {
-        ConfettiOverlay()
+        if (!session.isEarlyTermination && !isTied) ConfettiOverlay()
 
         Column(
             modifier = Modifier
@@ -331,13 +469,24 @@ fun LeaderboardScreen(
 
             Text("🎉", fontSize = 56.sp)
             Spacer(Modifier.height(12.dp))
-            Text("بازی تموم شد!", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = RbTextPrimary)
-            Text("نتایج نهایی", fontSize = 14.sp, color = RbTextMuted)
+            Text(
+                if (session.isEarlyTermination) "بازی زودتر از موعد پایان یافت"
+                else "بازی کامل شد!",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = RbTextPrimary,
+            )
+            Text(
+                if (session.isEarlyTermination) "نتایج نوبت‌های ثبت‌شده"
+                else "نتایج نهایی",
+                fontSize = 14.sp,
+                color = RbTextMuted,
+            )
 
             Spacer(Modifier.height(24.dp))
 
-            // ── Winner card ────────────────────────────────────
-            winner?.let { (team, score) ->
+            if (leaders.size == 1) {
+                val (team, score) = leaders.single()
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     borderColor = RbAccentPurple.copy(alpha = 0.4f),
@@ -346,7 +495,14 @@ fun LeaderboardScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     ) {
-                        Text("🏆 برنده", color = RbGold, fontSize = 13.sp)
+                        Text(
+                            when {
+                                session.isEarlyTermination -> "پیشتاز هنگام پایان زودهنگام"
+                                else -> "🏆 برنده"
+                            },
+                            color = RbGold,
+                            fontSize = 13.sp,
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(team.displayName, color = RbTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         Text(
@@ -358,6 +514,24 @@ fun LeaderboardScreen(
                         Text("$score امتیاز", color = RbGold, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            } else if (isTied) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbGold.copy(alpha = 0.5f)) {
+                    Text(
+                        if (session.isEarlyTermination) "مساوی تا زمان پایان بازی"
+                        else "بازی با تساوی پایان یافت",
+                        color = RbGold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    leaders.forEach { (team, score) ->
+                        LeaderboardRow(
+                            rank = 1,
+                            team = team,
+                            players = session.playersFor(team),
+                            score = score,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -367,9 +541,15 @@ fun LeaderboardScreen(
                 Text("LEADERBOARD", color = RbTextMuted, fontSize = 11.sp, letterSpacing = 1.sp)
                 Spacer(Modifier.height(12.dp))
 
+                var previousScore: Int? = null
+                var visibleRank = 0
                 ranked.forEachIndexed { index, (team, score) ->
+                    if (score != previousScore) {
+                        visibleRank = index + 1
+                        previousScore = score
+                    }
                     LeaderboardRow(
-                        rank = index + 1,
+                        rank = visibleRank,
                         team = team,
                         players = session.playersFor(team),
                         score = score,

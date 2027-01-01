@@ -53,6 +53,81 @@ class GameSessionTest {
     }
 
     @Test
+    fun completedRoundHistoryUsesThePlayersWhoHeldEachRole() {
+        val first = round(teamA, 1, completed = true)
+        val second = round(teamA, 2, completed = true)
+        val session = sessionWithRounds(completedTurns = mapOf(1 to 2))
+
+        assertEquals("a1", session.imitatorFor(first)?.id)
+        assertEquals("a2", session.guesserFor(first)?.id)
+        assertEquals("a2", session.imitatorFor(second)?.id)
+        assertEquals("a1", session.guesserFor(second)?.id)
+    }
+
+    @Test
+    fun equalTopScoresAreReportedAsTiedLeaders() {
+        val session = GameSession(
+            id = "tie",
+            players = players,
+            teams = listOf(teamA, teamB),
+            rounds = listOf(
+                round(teamA, 1, completed = true).copy(scoreAwarded = 2),
+                round(teamB, 2, completed = true).copy(scoreAwarded = 2),
+            ),
+        )
+
+        assertEquals(listOf(teamA.id, teamB.id), session.leadingTeams().map { it.first.id })
+    }
+
+    @Test
+    fun earlyTerminationIsExplicitAndDoesNotChangeNormalCompletionState() {
+        val normal = sessionWithRounds()
+        val endedEarly = normal.copy(isEarlyTermination = true)
+
+        assertFalse(normal.isEarlyTermination)
+        assertTrue(endedEarly.isEarlyTermination)
+    }
+
+    @Test
+    fun handoffAndRoundResultPhasesAreGameplayStates() {
+        val gameplayPhases = listOf(
+            GamePhase.ImitatorHandoff(teamA, 1),
+            GamePhase.GuesserHandoff(teamA, 1),
+            GamePhase.JudgeHandoff(teamA, 1),
+            GamePhase.RoundResult(teamA, 1),
+        )
+
+        gameplayPhases.forEach { phase ->
+            assertTrue(sessionWithRounds(phase = phase).hasStartedGameplay)
+        }
+    }
+
+    @Test
+    fun finishingTheLastPendingTurnCompletesThePlannedGame() {
+        val finalTurn = round(teamA, 3, completed = false)
+        val rounds = listOf(
+            round(teamA, 1, completed = true),
+            round(teamA, 2, completed = true),
+            finalTurn,
+            round(teamB, 1, completed = true),
+            round(teamB, 2, completed = true),
+            round(teamB, 3, completed = true),
+        )
+        val session = GameSession(
+            id = "last-turn",
+            players = players,
+            teams = listOf(teamA, teamB),
+            rounds = rounds,
+            currentRoundIndex = 2,
+        )
+
+        assertFalse(session.isGameOver)
+        assertTrue(session.willBeGameOverAfterCompleting(finalTurn))
+        val otherTeamStillHasATurn = session.copy(rounds = rounds.dropLast(1))
+        assertFalse(otherTeamStillHasATurn.willBeGameOverAfterCompleting(finalTurn))
+    }
+
+    @Test
     fun setupIsEditableUntilGameplayStartsAndNewSessionStartsFresh() {
         val setup = sessionWithRounds()
         val registration = setup.copy(phase = GamePhase.PlayerRegistration)
