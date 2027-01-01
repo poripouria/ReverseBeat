@@ -37,19 +37,13 @@ class GameViewModel @Inject constructor(
     private val _gameSession = MutableStateFlow(
         GameSession(
             id = UUID.randomUUID().toString(),
+            players = emptyList(),
             teams = emptyList(),
-            judgePlayerId = "",
         )
     )
     val gameSession: StateFlow<GameSession> = _gameSession.asStateFlow()
 
     // ── Player Registration State ─────────────────────────────────────────────
-
-    private val _players = MutableStateFlow<List<Player>>(emptyList())
-    val players: StateFlow<List<Player>> = _players.asStateFlow()
-
-    private val _judgeId = MutableStateFlow<String?>(null)
-    val judgeId: StateFlow<String?> = _judgeId.asStateFlow()
 
     // ── Song Analysis State ───────────────────────────────────────────────────
 
@@ -104,66 +98,149 @@ class GameViewModel @Inject constructor(
     // PLAYER REGISTRATION
     // ─────────────────────────────────────────────────────────────────────────
 
-    fun addPlayer(name: String) {
-        if (!_gameSession.value.isSetupEditable) return
-        val trimmed = name.trim()
-        val finalName = if (trimmed.isNotEmpty()) trimmed else "Player${nextDefaultPlayerNumber()}"
-        val newPlayer = Player(
-            id = UUID.randomUUID().toString(),
-            name = finalName,
-            teamId = -1, // unassigned
-        )
-        _players.value = _players.value + newPlayer
+    fun addPlayer(name: String): Boolean {
+        val session = _gameSession.value
+        if (!session.isSetupEditable) return false
+        val updatedPlayers = PlayerRoster.add(session.players, name) ?: return false
+        updateRoster(updatedPlayers)
+        return true
     }
 
     fun removePlayer(playerId: String) {
-        if (!_gameSession.value.isSetupEditable) return
-        _players.value = _players.value.filter { it.id != playerId }
+        val session = _gameSession.value
+        if (!session.isSetupEditable) return
+        val updatedPlayers = PlayerRoster.remove(session.players, playerId)
+        updateRoster(updatedPlayers)
     }
 
-    fun renamePlayer(playerId: String, newName: String) {
-        if (!_gameSession.value.isSetupEditable) return
-        val trimmed = newName.trim()
-        if (trimmed.isBlank()) return
-        _players.value = _players.value.map { player ->
-            if (player.id == playerId) player.copy(name = trimmed) else player
+    fun renamePlayer(playerId: String, newName: String): Boolean {
+        val session = _gameSession.value
+        if (!session.isSetupEditable) return false
+        val updatedPlayers = PlayerRoster.rename(session.players, playerId, newName) ?: return false
+        _gameSession.value = session.copy(players = updatedPlayers)
+        return true
+    }
+
+    fun setPlayerAvatar(playerId: String, avatar: PlayerAvatar) {
+        val session = _gameSession.value
+        if (!session.isSetupEditable) return
+        _gameSession.value = session.copy(
+            players = PlayerRoster.setAvatar(session.players, playerId, avatar),
+        )
+    }
+
+    fun setPlayerColor(playerId: String, color: PlayerColor) {
+        val session = _gameSession.value
+        if (!session.isSetupEditable) return
+        _gameSession.value = session.copy(
+            players = PlayerRoster.setColor(session.players, playerId, color),
+        )
+    }
+
+    fun setIndependentJudge(playerId: String) {
+        val session = _gameSession.value
+        if (!session.isSetupEditable || session.players.size % 2 == 0) return
+        if (session.playerById(playerId) == null) return
+        val teams = session.teams.map { team ->
+            team.copy(
+                playerIds = team.playerIds.filterNot {
+                    it == playerId || it == session.judgePlayerId
+                },
+            )
         }
+        _gameSession.value = session.copy(
+            judgePlayerId = playerId,
+            teams = teams,
+            currentJudgePlayerId = null,
+        )
     }
 
-    fun setJudge(playerId: String) {
-        if (!_gameSession.value.isSetupEditable) return
-        _judgeId.value = playerId
+    fun setJudgeSelectionMode(mode: JudgeSelectionMode) {
+        val session = _gameSession.value
+        if (!session.isSetupEditable || session.players.size % 2 == 1) return
+        _gameSession.value = session.copy(
+            judgeSelectionMode = mode,
+            currentJudgePlayerId = null,
+        )
     }
 
     fun autoAssignTeams(): Boolean {
-        if (!_gameSession.value.isSetupEditable) return false
-        val allPlayers = _players.value
-        val judge = _judgeId.value
-
-        // Remove judge from player pool
-        val gamePlayers = allPlayers.filter { it.id != judge }
-        if (gamePlayers.size < 4 || gamePlayers.size % 2 != 0) return false
-
-        // Shuffle and split into pairs
-        val shuffled = gamePlayers.shuffled()
-        val teamSize = 2
-        val teams = shuffled.chunked(teamSize).mapIndexed { index, chunk ->
-            val color = TeamColor.values()[index % TeamColor.values().size]
-            val teamName = ('A' + index).toString()
-            Team(
-                id = index + 1,
-                name = teamName,
-                players = chunk.mapIndexed { i, player ->
-                    player.copy(teamId = index + 1)
-                },
-                color = color,
-            )
-        }
-
-        _gameSession.value = _gameSession.value.copy(
+        val session = _gameSession.value
+        if (!session.isSetupEditable || session.players.size < 4) return false
+        val teams = GameSetupRules.randomAssignment(
+            players = session.players,
+            teams = session.teams,
+            independentJudgeId = session.judgePlayerId,
+        ) ?: return false
+        _gameSession.value = session.copy(
             teams = teams,
-            judgePlayerId = judge ?: "",
+            teamAssignmentMode = TeamAssignmentMode.Random,
         )
+        return true
+    }
+
+    fun setManualAssignmentMode() {
+        val session = _gameSession.value
+        if (session.isSetupEditable) {
+            _gameSession.value = session.copy(teamAssignmentMode = TeamAssignmentMode.Manual)
+        }
+    }
+
+    fun returnToPlayerRegistration() {
+        val session = _gameSession.value
+        if (
+            session.isSetupEditable &&
+            (session.phase is GamePhase.Lobby || session.phase is GamePhase.SongSelection)
+        ) {
+            if (session.phase is GamePhase.SongSelection) {
+                analysisJob?.cancel()
+                _selectedSong.value = null
+                _selectedClip.value = null
+                _analysisState.value = UiState.Idle
+                _manualSelection.value = false
+            }
+            advancePhase(GamePhase.PlayerRegistration)
+        }
+    }
+
+    fun assignPlayerToTeam(playerId: String, teamId: Int?) {
+        val session = _gameSession.value
+        if (!session.isSetupEditable || session.teamAssignmentMode != TeamAssignmentMode.Manual) return
+        if (session.playerById(playerId) == null || playerId == session.judgePlayerId) return
+        val updatedTeams = GameSetupRules.manualAssignment(session.teams, playerId, teamId) ?: return
+        _gameSession.value = session.copy(teams = updatedTeams)
+    }
+
+    fun renameTeam(teamId: Int, name: String) {
+        val session = _gameSession.value
+        val trimmed = name.trim()
+        if (!session.isSetupEditable) return
+        _gameSession.value = session.copy(
+            teams = session.teams.map { if (it.id == teamId) it.copy(name = trimmed) else it },
+        )
+    }
+
+    fun selectTurnJudge(playerId: String) {
+        val session = _gameSession.value
+        if (session.phase !is GamePhase.SongSelection ||
+            session.players.size % 2 == 1 ||
+            session.judgeSelectionMode != JudgeSelectionMode.MutualAgreement ||
+            session.eligibleJudgesFor(session.currentTeam).none { it.id == playerId }
+        ) return
+        _gameSession.value = session.copy(currentJudgePlayerId = playerId)
+    }
+
+    fun selectRandomTurnJudge(): Boolean {
+        val session = _gameSession.value
+        if (session.phase !is GamePhase.SongSelection ||
+            session.players.size % 2 == 1 ||
+            session.judgeSelectionMode != JudgeSelectionMode.Random
+        ) return false
+        val selected = GameSetupRules.randomEligibleJudge(
+            players = session.players,
+            activeTeam = session.currentTeam,
+        ) ?: return false
+        _gameSession.value = session.copy(currentJudgePlayerId = selected.id)
         return true
     }
 
@@ -173,18 +250,27 @@ class GameViewModel @Inject constructor(
         }
     }
 
-    fun openSongSelection() {
+    fun openLobby() {
         val session = _gameSession.value
         if (
             session.phase is GamePhase.PlayerRegistration &&
-            session.isSetupEditable &&
-            session.teams.isNotEmpty()
+            session.isSetupEditable
         ) {
-            advancePhase(GamePhase.SongSelection)
+            advancePhase(GamePhase.Lobby)
         }
     }
 
-    fun returnToPlayerRegistration() {
+    fun startGameFromLobby(): Boolean {
+        val session = _gameSession.value
+        if (session.phase !is GamePhase.Lobby || !session.isLobbyValid) return false
+        _gameSession.value = session.copy(
+            currentJudgePlayerId = null,
+            phase = GamePhase.SongSelection,
+        )
+        return true
+    }
+
+    fun returnToLobby() {
         val session = _gameSession.value
         if (session.isSetupEditable && session.phase is GamePhase.SongSelection) {
             analysisJob?.cancel()
@@ -192,7 +278,7 @@ class GameViewModel @Inject constructor(
             _selectedClip.value = null
             _analysisState.value = UiState.Idle
             _manualSelection.value = false
-            advancePhase(GamePhase.PlayerRegistration)
+            advancePhase(GamePhase.Lobby)
         }
     }
 
@@ -274,6 +360,8 @@ class GameViewModel @Inject constructor(
         if (
             session.phase !is GamePhase.SongSelection ||
             session.teams.isEmpty() ||
+            !session.isLobbyValid ||
+            !session.isValidJudgeForCurrentTurn(session.judgePlayerId ?: session.currentJudgePlayerId) ||
             _processingState.value is UiState.Loading
         ) return
         stopPlayback()
@@ -299,6 +387,7 @@ class GameViewModel @Inject constructor(
                     songFile = song,
                     selectedClip = clip,
                     reversedClipPath = reversedPath,
+                    judgePlayerId = session.judgePlayerId ?: session.currentJudgePlayerId,
                 )
                 updateCurrentRound(round)
                 _processingState.value = UiState.Success(reversedPath)
@@ -534,6 +623,7 @@ class GameViewModel @Inject constructor(
         _gameSession.value = session.copy(
             currentTeamIndex = nextTeamIndex,
             currentRoundIndex = session.currentRoundIndex + 1,
+            currentJudgePlayerId = null,
             phase = GamePhase.BetweenRounds(nextTeam),
         )
         resetRoundUiState()
@@ -553,31 +643,49 @@ class GameViewModel @Inject constructor(
 
     fun resetGame() {
         resetRoundUiState()
-        seedDefaultPlayers()
-        _judgeId.value = null
         _gameSession.value = GameSession(
             id = UUID.randomUUID().toString(),
+            players = PlayerRoster.defaults(),
             teams = emptyList(),
-            judgePlayerId = "",
         )
+        updateRoster(_gameSession.value.players)
     }
 
     private fun seedDefaultPlayers() {
-        _players.value = (1..4).map { idx ->
-            Player(
-                id = UUID.randomUUID().toString(),
-                name = "Player$idx",
-                teamId = -1,
-            )
-        }
+        val players = PlayerRoster.defaults()
+        val session = _gameSession.value
+        _gameSession.value = session.copy(players = emptyList(), teams = emptyList())
+        updateRoster(players)
     }
 
-    private fun nextDefaultPlayerNumber(): Int {
-        val regex = Regex("^Player(\\d+)$")
-        val max = _players.value.mapNotNull { player ->
-            regex.matchEntire(player.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        }.maxOrNull() ?: _players.value.size
-        return max + 1
+    private fun updateRoster(players: List<Player>) {
+        val session = _gameSession.value
+        val judgeId = session.judgePlayerId
+            ?.takeIf { players.size % 2 == 1 && players.any { player -> player.id == it } }
+        val eligibleIds = players.map { it.id }.toSet() - (judgeId?.let(::setOf) ?: emptySet())
+        val teamCount = players.size / 2
+        val teams = session.teams
+            .take(teamCount)
+            .map { team ->
+                team.copy(playerIds = team.playerIds.filter { it in eligibleIds })
+            }
+            .toMutableList()
+        while (teams.size < teamCount) {
+            val id = (teams.maxOfOrNull { it.id } ?: 0) + 1
+            val index = teams.size
+            teams += Team(
+                id = id,
+                name = ('A' + index).toString(),
+                playerIds = emptyList(),
+                color = TeamColor.values()[index % TeamColor.values().size],
+            )
+        }
+        _gameSession.value = session.copy(
+            players = players,
+            teams = teams,
+            judgePlayerId = judgeId,
+            currentJudgePlayerId = null,
+        )
     }
 
     private fun resetRoundUiState() {

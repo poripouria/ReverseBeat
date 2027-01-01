@@ -49,10 +49,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.reversebeat.domain.model.GamePhase
+import com.reversebeat.domain.model.GameSession
 import com.reversebeat.domain.model.SongFile
 import com.reversebeat.ui.GameViewModel
 import com.reversebeat.ui.screens.HomeScreen
 import com.reversebeat.ui.screens.LeaderboardScreen
+import com.reversebeat.ui.screens.LobbyScreen
 import com.reversebeat.ui.screens.PlayerRegistrationScreen
 import com.reversebeat.ui.screens.PlayForPlayer1Screen
 import com.reversebeat.ui.screens.Player2GuessScreen
@@ -110,8 +112,6 @@ fun ReverseBeatRoot() {
     var setupStackCleared by rememberSaveable(session.id) { mutableStateOf(false) }
     var showInterruptionDialog by rememberSaveable(session.id) { mutableStateOf(false) }
     var showEndGameConfirmation by rememberSaveable(session.id) { mutableStateOf(false) }
-    val players by viewModel.players.collectAsState()
-    val judgeId by viewModel.judgeId.collectAsState()
     val roundNumber = session.currentRound?.roundNumber ?: (session.currentRoundIndex + 1)
     val selectedSong by viewModel.selectedSong.collectAsState()
     val analysisState by viewModel.analysisState.collectAsState()
@@ -127,6 +127,7 @@ fun ReverseBeatRoot() {
         val route = when (session.phase) {
             is GamePhase.Setup -> Screen.Home.route
             is GamePhase.PlayerRegistration -> Screen.Players.route
+            is GamePhase.Lobby -> Screen.Lobby.route
             is GamePhase.SongSelection -> Screen.SongSelect.route
             is GamePhase.PlayForPlayer1 -> Screen.PlayForP1.route
             is GamePhase.RecordPlayer1 -> Screen.Record.route
@@ -163,7 +164,8 @@ fun ReverseBeatRoot() {
 
     val activeGameplay = session.hasStartedGameplay && session.phase !is GamePhase.GameOver
     val editableSetupBack = session.isSetupEditable &&
-        (currentRoute == Screen.Players.route || currentRoute == Screen.SongSelect.route)
+        (currentRoute == Screen.Players.route || currentRoute == Screen.Lobby.route ||
+            currentRoute == Screen.SongSelect.route)
 
     BackHandler(enabled = activeGameplay && !showInterruptionDialog && !showEndGameConfirmation) {
         showInterruptionDialog = true
@@ -171,6 +173,10 @@ fun ReverseBeatRoot() {
     BackHandler(enabled = editableSetupBack) {
         when (currentRoute) {
             Screen.SongSelect.route -> {
+                viewModel.returnToLobby()
+                navController.popBackStack()
+            }
+            Screen.Lobby.route -> {
                 viewModel.returnToPlayerRegistration()
                 navController.popBackStack()
             }
@@ -203,15 +209,30 @@ fun ReverseBeatRoot() {
 
             composable(Screen.Players.route) {
                 PlayerRegistrationScreen(
-                    players = players,
-                    judgeId = judgeId,
+                    players = session.players,
+                    judgeId = session.judgePlayerId,
                     teams = session.teams,
+                    assignmentMode = session.teamAssignmentMode,
                     onAddPlayer = viewModel::addPlayer,
                     onRemovePlayer = viewModel::removePlayer,
                     onRenamePlayer = viewModel::renamePlayer,
-                    onSetJudge = viewModel::setJudge,
+                    onSetAvatar = viewModel::setPlayerAvatar,
+                    onSetColor = viewModel::setPlayerColor,
+                    onSetJudge = viewModel::setIndependentJudge,
                     onAutoAssign = { viewModel.autoAssignTeams() },
-                    onNext = viewModel::openSongSelection,
+                    onManualAssignment = viewModel::setManualAssignmentMode,
+                    onAssignPlayer = viewModel::assignPlayerToTeam,
+                    onRenameTeam = viewModel::renameTeam,
+                    onNext = viewModel::openLobby,
+                )
+            }
+
+            composable(Screen.Lobby.route) {
+                LobbyScreen(
+                    session = session,
+                    onBackToSetup = viewModel::returnToPlayerRegistration,
+                    onSetJudgeMode = viewModel::setJudgeSelectionMode,
+                    onStartGame = { viewModel.startGameFromLobby() },
                 )
             }
 
@@ -224,8 +245,12 @@ fun ReverseBeatRoot() {
 
                 SongSelectionScreen(
                     team = session.currentTeam,
+                    players = session.players,
                     imitator = checkNotNull(session.currentImitator),
                     guesser = checkNotNull(session.currentGuesser),
+                    judgePlayer = session.currentJudge,
+                    judgeSelectionMode = session.judgeSelectionMode,
+                    selectedJudgeId = session.currentJudgePlayerId,
                     roundNumber = roundNumber,
                     totalTurns = session.teams.size * session.totalRoundsPerTeam,
                     selectedSong = selectedSong,
@@ -237,6 +262,8 @@ fun ReverseBeatRoot() {
                     onPreviewClip = viewModel::previewClip,
                     onSelectClip = viewModel::selectAlternativeClip,
                     onRetry = viewModel::retryAnalysis,
+                    onSelectJudge = viewModel::selectTurnJudge,
+                    onRandomJudge = viewModel::selectRandomTurnJudge,
                     onStartRound = viewModel::startRound,
                 )
             }
@@ -400,6 +427,7 @@ fun ReverseBeatRoot() {
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
     data object Players : Screen("players")
+    data object Lobby : Screen("lobby")
     data object SongSelect : Screen("song_select")
     data object PlayForP1 : Screen("play_p1")
     data object Record : Screen("record")

@@ -176,222 +176,18 @@ private fun DecorativeOrbs() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ui/screens/PlayerRegistrationScreen.kt
-// ─────────────────────────────────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PlayerRegistrationScreen(
-    players: List<Player>,
-    judgeId: String?,
-    teams: List<Team>,
-    onAddPlayer: (String) -> Unit,
-    onRemovePlayer: (String) -> Unit,
-    onRenamePlayer: (String, String) -> Unit,
-    onSetJudge: (String) -> Unit,
-    onAutoAssign: () -> Unit,
-    onNext: () -> Unit,
-) {
-    var newPlayerName by remember { mutableStateOf("") }
-    var editingPlayerId by remember { mutableStateOf<String?>(null) }
-    var editingName by remember { mutableStateOf("") }
-    val canProceed = players.size >= 4
-    val gamePlayers = players.filter { it.id != judgeId }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(RbBackground)
-            .padding(horizontal = 20.dp)
-            .verticalScroll(rememberScrollState()),
-    ) {
-        Spacer(Modifier.height(24.dp))
-
-        ScreenHeader(
-            title = "👥 ثبت بازیکنان",
-            subtitle = "حداقل ۴ نفر · تعداد باید زوج باشد",
-        )
-
-        Spacer(Modifier.height(20.dp))
-
-        // ── Add player ─────────────────────────────────────────
-        GlassCard {
-            Text("بازیکنان (${players.size})", color = RbTextMuted, fontSize = 11.sp)
-            Spacer(Modifier.height(10.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                players.forEach { player ->
-                    val isJudge = player.id == judgeId
-                    val isSelected = editingPlayerId == player.id
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isSelected) RbAccentPurple.copy(alpha = 0.12f) else RbCard
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) RbAccentPurple.copy(alpha = 0.45f) else RbBorder,
-                                RoundedCornerShape(12.dp),
-                            )
-                            .clickable {
-                                editingPlayerId = player.id
-                                editingName = player.name
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(player.name, color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            if (isJudge) {
-                                Spacer(Modifier.height(2.dp))
-                                Text("داور", color = RbGold, fontSize = 12.sp)
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (!isJudge) {
-                                OutlinedButton(
-                                    onClick = { onSetJudge(player.id) },
-                                    modifier = Modifier.height(32.dp),
-                                ) {
-                                    Text("داور", fontSize = 12.sp)
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = { onRemovePlayer(player.id) },
-                                modifier = Modifier.height(32.dp),
-                            ) {
-                                Text("حذف", fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            if (editingPlayerId != null) {
-                GlassCard {
-                    Text("ویرایش نام بازیکن", color = RbTextMuted, fontSize = 11.sp)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = editingName,
-                        onValueChange = { editingName = it },
-                        placeholder = { Text("نام جدید", color = RbTextMuted) },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = RbAccentPurple,
-                            unfocusedBorderColor = RbBorder,
-                            cursorColor = RbAccentPurple,
-                            focusedTextColor = RbTextPrimary,
-                            unfocusedTextColor = RbTextPrimary,
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GhostButton(
-                            text = "انصراف",
-                            onClick = {
-                                editingPlayerId = null
-                                editingName = ""
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        PrimaryButton(
-                            text = "ذخیره",
-                            onClick = {
-                                val id = editingPlayerId
-                                if (id != null) {
-                                    onRenamePlayer(id, editingName)
-                                }
-                                editingPlayerId = null
-                                editingName = ""
-                            },
-                            enabled = editingName.isNotBlank(),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = newPlayerName,
-                    onValueChange = { newPlayerName = it },
-                    placeholder = { Text("نام بازیکن جدید", color = RbTextMuted) },
-                    modifier = Modifier.weight(1f),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RbAccentPurple,
-                        unfocusedBorderColor = RbBorder,
-                        cursorColor = RbAccentPurple,
-                        focusedTextColor = RbTextPrimary,
-                        unfocusedTextColor = RbTextPrimary,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    singleLine = true,
-                )
-                IconButton(
-                    onClick = {
-                        onAddPlayer(newPlayerName)
-                        newPlayerName = ""
-                    },
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(RbAccentPurple.copy(alpha = 0.15f)),
-                ) {
-                    Text("+", fontSize = 24.sp, color = RbAccentPurple)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // ── Teams preview ──────────────────────────────────────
-        if (teams.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                teams.forEach { team ->
-                    TeamCard(team = team, modifier = Modifier.weight(1f))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-
-        if (gamePlayers.size >= 4 && gamePlayers.size % 2 == 0) {
-            GhostButton(
-                text = "🎲 تقسیم تیمی خودکار",
-                onClick = onAutoAssign,
-            )
-            Spacer(Modifier.height(12.dp))
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        PrimaryButton(
-            text = "انتخاب آهنگ ←",
-            onClick = onNext,
-            enabled = canProceed && teams.isNotEmpty(),
-        )
-
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // ui/screens/SongSelectionScreen.kt
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
 fun SongSelectionScreen(
     team: Team,
+    players: List<Player>,
     imitator: Player,
     guesser: Player,
+    judgePlayer: Player?,
+    judgeSelectionMode: JudgeSelectionMode,
+    selectedJudgeId: String?,
     roundNumber: Int,
     totalTurns: Int,
     selectedSong: SongFile?,
@@ -403,6 +199,8 @@ fun SongSelectionScreen(
     onPreviewClip: (ClipInfo) -> Unit,
     onSelectClip: (ClipInfo) -> Unit,
     onRetry: () -> Unit,
+    onSelectJudge: (String) -> Unit,
+    onRandomJudge: () -> Boolean,
     onStartRound: () -> Unit,
 ) {
     var manualStartText by remember { mutableStateOf("") }
@@ -422,10 +220,67 @@ fun SongSelectionScreen(
         ScreenHeader(title = "🎵 انتخاب آهنگ", subtitle = "داور فایل موسیقی را انتخاب می‌کند")
         Spacer(Modifier.height(20.dp))
 
+        if (players.size % 2 == 1) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("داور ثابت این بازی", color = RbGold, fontSize = 12.sp)
+                if (judgePlayer != null) {
+                    PlayerIdentityLabel(judgePlayer)
+                } else {
+                    Text("داور مستقل تعیین نشده است.", color = RbRed, fontSize = 13.sp)
+                }
+            }
+        } else {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("داور این نوبت", color = RbTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "اعضای تیم ${team.name} داوری نمی‌کنند.",
+                    color = RbTextMuted,
+                    fontSize = 12.sp,
+                )
+                if (judgeSelectionMode == JudgeSelectionMode.MutualAgreement) {
+                    Text("با توافق گروه، یکی از بازیکنان واجد شرایط را انتخاب کنید.", color = RbTextMuted, fontSize = 12.sp)
+                    players.filterNot { it.id in team.playerIds }.forEach { candidate ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (candidate.id == selectedJudgeId) RbAccentPurple.copy(alpha = 0.15f) else RbCard
+                                )
+                                .clickable { onSelectJudge(candidate.id) }
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlayerIdentityLabel(candidate, modifier = Modifier.weight(1f))
+                            if (candidate.id == selectedJudgeId) {
+                                Text("انتخاب‌شده", color = RbGreen, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                } else {
+                    PrimaryButton(
+                        text = if (judgePlayer == null) "🎲 انتخاب تصادفی داور" else "🎲 انتخاب دوباره",
+                        onClick = { onRandomJudge() },
+                    )
+                    if (judgePlayer != null) {
+                        Text("داور انتخاب‌شده برای این نوبت", color = RbGreen, fontSize = 12.sp)
+                        PlayerIdentityLabel(judgePlayer)
+                    } else {
+                        Text("برای انتخاب داور، قرعه‌کشی را اجرا کنید.", color = RbTextMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        if (judgePlayer == null) {
+            Text("برای ادامه، ابتدا یک داور واجد شرایط انتخاب کنید.", color = RbRed, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("نقش‌های این نوبت", color = RbTextMuted, fontSize = 11.sp)
             Spacer(Modifier.height(6.dp))
-            Text("تقلید: ${imitator.name}  ·  حدس: ${guesser.name}", color = RbTextPrimary, fontSize = 14.sp)
+            PlayerIdentityLabel(imitator)
+            PlayerIdentityLabel(guesser)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -717,11 +572,12 @@ fun SongSelectionScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        if (manualSelectionEnabled) {
+        if (manualSelectionEnabled || selectedClip != null) {
             PrimaryButton(
-                text = "شروع راند ←",
+                text = if (manualSelectionEnabled) "شروع راند ←" else "تأیید و شروع راند ←",
                 onClick = onStartRound,
-                enabled = selectedClip != null && processingState !is UiState.Loading,
+                enabled = selectedClip != null && processingState !is UiState.Loading &&
+                    judgePlayer != null,
             )
         }
 
@@ -762,7 +618,12 @@ fun RecordingScreen(
             subtitle = "تقلید کن؛ سپس ${guesser.name} حدس می‌زند",
         )
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(12.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            PlayerIdentityLabel(player)
+            PlayerIdentityLabel(guesser)
+        }
+        Spacer(Modifier.height(20.dp))
 
         // ── Countdown / Recording display ──────────────────────
         GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -899,7 +760,7 @@ fun LeaderboardScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(team.displayName, color = RbTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            team.players.joinToString(" · ") { it.name },
+                            session.playersFor(team).joinToString(" · ") { it.name },
                             color = RbTextMuted,
                             fontSize = 13.sp,
                         )
@@ -920,6 +781,7 @@ fun LeaderboardScreen(
                     LeaderboardRow(
                         rank = index + 1,
                         team = team,
+                        players = session.playersFor(team),
                         score = score,
                     )
                     if (index < ranked.size - 1) {

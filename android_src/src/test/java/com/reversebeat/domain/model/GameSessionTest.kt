@@ -9,6 +9,12 @@ class GameSessionTest {
 
     private val teamA = team(1, "A")
     private val teamB = team(2, "B")
+    private val players = listOf(
+        Player("a1", "A player 1"),
+        Player("a2", "A player 2"),
+        Player("b1", "B player 1"),
+        Player("b2", "B player 2"),
+    )
 
     @Test
     fun rolesAlternateByThatTeamsCompletedTurns() {
@@ -81,8 +87,8 @@ class GameSessionTest {
         }
         return GameSession(
             id = "test",
+            players = players,
             teams = listOf(teamA, teamB),
-            judgePlayerId = "judge",
             rounds = rounds,
             phase = phase,
         )
@@ -99,10 +105,7 @@ class GameSessionTest {
     private fun team(id: Int, name: String) = Team(
         id = id,
         name = name,
-        players = listOf(
-            Player("${name.lowercase()}1", "$name player 1", id),
-            Player("${name.lowercase()}2", "$name player 2", id),
-        ),
+        playerIds = listOf("${name.lowercase()}1", "${name.lowercase()}2"),
         color = if (id == 1) TeamColor.Purple else TeamColor.Cyan,
     )
 }

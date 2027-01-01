@@ -36,6 +36,7 @@ import com.reversebeat.domain.model.Team
 import com.reversebeat.ui.components.GhostButton
 import com.reversebeat.ui.components.GlassCard
 import com.reversebeat.ui.components.PrimaryButton
+import com.reversebeat.ui.components.PlayerIdentityLabel
 import com.reversebeat.ui.components.ScreenHeader
 import com.reversebeat.ui.components.TeamBadge
 import com.reversebeat.ui.theme.RbAccentPurple
@@ -79,8 +80,8 @@ fun PlayForPlayer1Screen(
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("نقش‌های این نوبت", color = RbTextMuted, fontSize = 11.sp)
             Spacer(Modifier.height(6.dp))
-            Text("تقلید: ${imitator.name}", color = RbTextPrimary, fontSize = 14.sp)
-            Text("حدس: ${guesser.name}", color = RbTextPrimary, fontSize = 14.sp)
+            PlayerIdentityLabel(imitator)
+            PlayerIdentityLabel(guesser)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -170,7 +171,8 @@ fun Player2GuessScreen(
         Spacer(Modifier.height(18.dp))
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("تقلید: ${imitator.name}  ·  حدس: ${guesser.name}", color = RbTextPrimary, fontSize = 14.sp)
+            PlayerIdentityLabel(imitator)
+            PlayerIdentityLabel(guesser)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -278,6 +280,18 @@ fun ScoringScreen(
         )
 
         Spacer(Modifier.height(18.dp))
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            session.currentImitator?.let { PlayerIdentityLabel(it) }
+            session.currentGuesser?.let { PlayerIdentityLabel(it) }
+            val judge = currentRound?.judgePlayerId?.let(session::playerById)
+            if (judge != null) {
+                Spacer(Modifier.height(8.dp))
+                Text("داور این نوبت", color = RbGold, fontSize = 12.sp)
+                PlayerIdentityLabel(judge)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Text("امتیاز راند", color = RbTextMuted, fontSize = 11.sp)
@@ -420,9 +434,9 @@ fun TeamTurnTransitionScreen(
         )
         Spacer(Modifier.height(20.dp))
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("تقلید: ${imitator.name}", color = RbTextPrimary, fontSize = 16.sp)
+            PlayerIdentityLabel(imitator)
             Spacer(Modifier.height(8.dp))
-            Text("حدس: ${guesser.name}", color = RbTextPrimary, fontSize = 16.sp)
+            PlayerIdentityLabel(guesser)
         }
         Spacer(Modifier.height(20.dp))
         PrimaryButton(

@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -54,6 +56,7 @@ import com.reversebeat.ui.theme.RbRed
 import com.reversebeat.ui.theme.RbTextHint
 import com.reversebeat.ui.theme.RbTextMuted
 import com.reversebeat.ui.theme.RbTextPrimary
+import com.reversebeat.ui.theme.PlayerColors
 import com.reversebeat.ui.theme.TeamColors
 import kotlin.math.PI
 import kotlin.math.sin
@@ -153,7 +156,7 @@ fun ScreenHeader(title: String, subtitle: String) {
 
 @Composable
 fun TeamBadge(team: Team, roundNumber: Int? = null, totalTurns: Int? = null) {
-    val color = TeamColors[team.id] ?: RbAccentPurple
+    val color = TeamColors[team.color] ?: RbAccentPurple
     val roundLabel = when {
         roundNumber != null && totalTurns != null -> "نوبت $roundNumber از $totalTurns"
         roundNumber != null -> "راند $roundNumber"
@@ -176,8 +179,8 @@ fun TeamBadge(team: Team, roundNumber: Int? = null, totalTurns: Int? = null) {
 }
 
 @Composable
-fun TeamCard(team: Team, modifier: Modifier = Modifier) {
-    val color = TeamColors[team.id] ?: RbAccentPurple
+fun TeamCard(team: Team, players: List<Player>, modifier: Modifier = Modifier) {
+    val color = TeamColors[team.color] ?: RbAccentPurple
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -192,11 +195,34 @@ fun TeamCard(team: Team, modifier: Modifier = Modifier) {
             fontWeight = FontWeight.Medium,
         )
         Spacer(Modifier.height(4.dp))
-        Text(
-            text = team.players.joinToString(" · ") { it.name },
-            color = RbTextPrimary,
-            fontSize = 13.sp,
-        )
+        players.forEach { player -> PlayerIdentityLabel(player) }
+    }
+}
+
+@Composable
+fun PlayerAvatar(player: Player, size: androidx.compose.ui.unit.Dp = 34.dp) {
+    val color = PlayerColors[player.color] ?: RbAccentPurple
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.18f))
+            .border(1.dp, color.copy(alpha = 0.65f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(player.avatar.glyph, fontSize = (size.value * 0.5f).sp)
+    }
+}
+
+@Composable
+fun PlayerIdentityLabel(player: Player, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlayerAvatar(player)
+        Text(player.name, color = RbTextPrimary, fontSize = 13.sp)
     }
 }
 
@@ -327,7 +353,7 @@ fun AlternativeClipRow(
 }
 
 @Composable
-fun LeaderboardRow(rank: Int, team: Team, score: Int) {
+fun LeaderboardRow(rank: Int, team: Team, players: List<Player>, score: Int) {
     val medal = when (rank) { 1 -> "🥇"; 2 -> "🥈"; 3 -> "🥉"; else -> "#$rank" }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -341,11 +367,7 @@ fun LeaderboardRow(rank: Int, team: Team, score: Int) {
             Text(medal, fontSize = 20.sp)
             Column {
                 Text(team.displayName, color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    team.players.joinToString(" · ") { it.name },
-                    color = RbTextMuted,
-                    fontSize = 12.sp,
-                )
+                players.forEach { PlayerIdentityLabel(it) }
             }
         }
         Box(

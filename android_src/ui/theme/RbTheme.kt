@@ -5,6 +5,8 @@
 package com.reversebeat.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.reversebeat.domain.model.PlayerColor
+import com.reversebeat.domain.model.TeamColor
 
 // ── Color Palette ─────────────────────────────────────────────────────────────
 val RbBackground     = Color(0xFF0D0D1A)
@@ -24,9 +26,24 @@ val RbTextPrimary    = Color(0xFFF1F0FF)
 val RbTextMuted      = Color(0xFF8B8BA7)
 val RbTextHint       = Color(0xFF4A4A6A)
 
+val PlayerColors = mapOf(
+    PlayerColor.Purple to RbAccentPurple,
+    PlayerColor.Cyan to RbAccentCyan,
+    PlayerColor.Amber to RbAccentAmber,
+    PlayerColor.Green to RbGreen,
+    PlayerColor.Pink to Color(0xFFEC4899),
+    PlayerColor.Blue to Color(0xFF3B82F6),
+    PlayerColor.Red to RbRed,
+    PlayerColor.Teal to Color(0xFF14B8A6),
+)
+
 val TeamColors = mapOf(
-    1 to RbAccentPurple,
-    2 to RbAccentCyan,
-    3 to RbAccentAmber,
-    4 to RbGreen,
+    TeamColor.Purple to RbAccentPurple,
+    TeamColor.Cyan to RbAccentCyan,
+    TeamColor.Amber to RbAccentAmber,
+    TeamColor.Green to RbGreen,
+    TeamColor.Pink to Color(0xFFEC4899),
+    TeamColor.Blue to Color(0xFF3B82F6),
+    TeamColor.Red to RbRed,
+    TeamColor.Teal to Color(0xFF14B8A6),
 )

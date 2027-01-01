@@ -11,22 +11,40 @@ import android.net.Uri
 data class Player(
     val id: String,
     val name: String,
-    val teamId: Int,
+    val avatar: PlayerAvatar = PlayerAvatar.Music,
+    val color: PlayerColor = PlayerColor.Purple,
 )
+
+enum class PlayerAvatar(val glyph: String) {
+    Music("\uD83C\uDFB5"),
+    Microphone("\uD83C\uDFA4"),
+    Headphones("\uD83C\uDFA7"),
+    Star("\u2B50"),
+    Lightning("\u26A1"),
+    Disco("\uD83D\uDD7A"),
+    Moon("\uD83C\uDF19"),
+    Fire("\uD83D\uDD25"),
+}
+
+enum class PlayerColor {
+    Purple, Cyan, Amber, Green, Pink, Blue, Red, Teal,
+}
 
 data class Team(
     val id: Int,
     val name: String,
-    val players: List<Player>,
+    val playerIds: List<String>,
     val score: Int = 0,
     val color: TeamColor,
 ) {
-    val player1: Player? get() = players.getOrNull(0)
-    val player2: Player? get() = players.getOrNull(1)
     val displayName: String get() = "تیم $name"
 }
 
-enum class TeamColor { Purple, Cyan, Amber, Green }
+enum class TeamColor { Purple, Cyan, Amber, Green, Pink, Blue, Red, Teal }
+
+enum class TeamAssignmentMode { Random, Manual }
+
+enum class JudgeSelectionMode { MutualAgreement, Random }
 
 // ── Song & Audio ──────────────────────────────────────────────────────────────
 
@@ -69,6 +87,7 @@ data class ClipInfo(
 sealed class GamePhase {
     object Setup : GamePhase()
     object PlayerRegistration : GamePhase()
+    object Lobby : GamePhase()
     object SongSelection : GamePhase()
     object Processing : GamePhase()
     data class PlayForPlayer1(val team: Team, val round: Int) : GamePhase()
@@ -93,12 +112,17 @@ data class Round(
     val player2Artist: String? = null,
     val scoreAwarded: Int = 0,
     val completed: Boolean = false,
+    val judgePlayerId: String? = null,
 )
 
 data class GameSession(
     val id: String,
+    val players: List<Player> = emptyList(),
     val teams: List<Team>,
-    val judgePlayerId: String,
+    val judgePlayerId: String? = null,
+    val currentJudgePlayerId: String? = null,
+    val judgeSelectionMode: JudgeSelectionMode = JudgeSelectionMode.MutualAgreement,
+    val teamAssignmentMode: TeamAssignmentMode = TeamAssignmentMode.Random,
     val rounds: List<Round> = emptyList(),
     val currentRoundIndex: Int = 0,
     val currentTeamIndex: Int = 0,
@@ -116,26 +140,51 @@ data class GameSession(
     val isSetupEditable: Boolean
         get() = !hasStartedGameplay &&
             (phase is GamePhase.Setup || phase is GamePhase.PlayerRegistration ||
-                phase is GamePhase.SongSelection)
+                phase is GamePhase.Lobby || phase is GamePhase.SongSelection)
+    val lobbyValidationErrors: List<String>
+        get() = GameSetupRules.validateLobby(players, teams, judgePlayerId)
+    val isLobbyValid: Boolean get() = lobbyValidationErrors.isEmpty()
     val currentImitator: Player?
         get() = teams.getOrNull(currentTeamIndex)?.let(::imitatorFor)
     val currentGuesser: Player?
         get() = teams.getOrNull(currentTeamIndex)?.let(::guesserFor)
+    val currentJudge: Player?
+        get() = (judgePlayerId ?: currentJudgePlayerId)?.let(::playerById)
     val isGameOver: Boolean
         get() = teams.all { team ->
             rounds.count { it.team.id == team.id && it.completed } >= totalRoundsPerTeam
         }
 
     fun imitatorFor(team: Team): Player? {
-        if (team.players.size != 2) return null
+        if (team.playerIds.size != 2) return null
         val completedTurns = rounds.count { it.team.id == team.id && it.completed }
-        return team.players[completedTurns % 2]
+        return playerById(team.playerIds[completedTurns % 2])
     }
 
     fun guesserFor(team: Team): Player? {
-        if (team.players.size != 2) return null
+        if (team.playerIds.size != 2) return null
         val completedTurns = rounds.count { it.team.id == team.id && it.completed }
-        return team.players[(completedTurns + 1) % 2]
+        return playerById(team.playerIds[(completedTurns + 1) % 2])
+    }
+
+    fun playerById(playerId: String): Player? = players.firstOrNull { it.id == playerId }
+
+    fun playersFor(team: Team): List<Player> =
+        team.playerIds.mapNotNull(::playerById)
+
+    fun eligibleJudgesFor(team: Team): List<Player> =
+        players.filterNot { it.id in team.playerIds }
+
+    fun isValidJudgeForCurrentTurn(playerId: String?): Boolean {
+        val activeTeam = teams.getOrNull(currentTeamIndex) ?: return false
+        if (players.size % 2 == 1) {
+            return playerId == judgePlayerId &&
+                playerId != null &&
+                playerId !in activeTeam.playerIds &&
+                playerById(playerId) != null
+        }
+        return playerId != null &&
+            playerId in eligibleJudgesFor(activeTeam).map { it.id }
     }
 
     fun rankedTeams(): List<Pair<Team, Int>> =
