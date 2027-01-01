@@ -218,6 +218,7 @@ data class GameSession(
         get() = !hasStartedGameplay &&
             (phase is GamePhase.Setup || phase is GamePhase.PlayerRegistration ||
                 phase is GamePhase.Lobby || phase is GamePhase.SongSelection)
+    val canEditClipSelection: Boolean get() = phase is GamePhase.SongSelection
     val lobbyValidationErrors: List<String>
         get() = GameSetupRules.validateLobby(players, teams, judgePlayerId) +
             if (totalRoundsPerTeam in GameRules.roundsPerTeamOptions) {

@@ -442,7 +442,7 @@ class GameViewModel @Inject constructor(
         val current = _songSelection.value
         val session = _gameSession.value
         val result = (current.analysisState as? UiState.Success)?.data ?: return
-        if (!canEditSongClip(session, current) ||
+        if (!canEditSongClip(session) ||
             clip !in result.candidates ||
             !ClipSelectionRules.isValid(clip, result.songDuration)
         ) return
@@ -465,7 +465,7 @@ class GameViewModel @Inject constructor(
         val song = current.selectedSong ?: return
         val clip = current.selectedClip ?: return
         val result = (current.analysisState as? UiState.Success)?.data ?: return
-        if (!canEditSongClip(session, current)) return
+        if (!canEditSongClip(session)) return
         val movedClip = ClipSelectionRules.reposition(
             clip = clip,
             startSec = startSec,
@@ -485,7 +485,7 @@ class GameViewModel @Inject constructor(
         val session = _gameSession.value
         val clip = current.selectedClip ?: return false
         val result = (current.analysisState as? UiState.Success)?.data ?: return false
-        if (!canEditSongClip(session, current) ||
+        if (!canEditSongClip(session) ||
             current.selectedSong == null ||
             !ClipSelectionRules.isValid(clip, result.songDuration)
         ) return false
@@ -548,9 +548,8 @@ class GameViewModel @Inject constructor(
         _songSelection.value = SongSelectionState()
     }
 
-    private fun canEditSongClip(session: GameSession, state: SongSelectionState): Boolean =
-        session.phase is GamePhase.SongSelection &&
-            (session.isSetupEditable || state.isManualOverride)
+    private fun canEditSongClip(session: GameSession): Boolean =
+        session.canEditClipSelection
 
     private fun analysisErrorMessage(error: Exception): String = when (error) {
         is SecurityException -> "دسترسی به فایل آهنگ ممکن نیست. آهنگ را دوباره انتخاب کنید."

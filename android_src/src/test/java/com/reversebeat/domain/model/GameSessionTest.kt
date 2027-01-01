@@ -121,6 +121,26 @@ class GameSessionTest {
     }
 
     @Test
+    fun clipSelectionRemainsEditableForLaterTeamsAfterGameplayStarts() {
+        val laterTeamTurn = GameSession(
+            id = "later-team-clip-selection",
+            players = players,
+            teams = listOf(teamA, teamB),
+            rounds = listOf(round(teamA, 1, completed = true)),
+            currentRoundIndex = 1,
+            currentTeamIndex = 1,
+            phase = GamePhase.SongSelection,
+        )
+
+        assertFalse(laterTeamTurn.isSetupEditable)
+        assertTrue(laterTeamTurn.canEditClipSelection)
+        assertFalse(
+            laterTeamTurn.copy(phase = GamePhase.ImitatorHandoff(teamB, 2))
+                .canEditClipSelection,
+        )
+    }
+
+    @Test
     fun finishingTheLastPendingTurnCompletesThePlannedGame() {
         val finalTurn = round(teamA, 3, completed = false)
         val rounds = listOf(
