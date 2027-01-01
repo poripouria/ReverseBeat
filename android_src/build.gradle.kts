@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val appVersionName = "2.2.0"
+val appVersionName = "3.0.0"
 
 android {
     namespace = "com.reversebeat"
@@ -28,7 +28,7 @@ android {
         applicationId = "com.reversebeat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
+        versionCode = 30
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -96,6 +96,24 @@ tasks.matching { it.name == "assembleDebug" }.configureEach {
         } else {
             // اگر در outputs نبود، احتمالاً بیلد ناقص بوده یا فقط برای شبیه‌ساز بوده
             println("Warning: Final APK not found in outputs. Please run 'Rebuild Project'.")
+        }
+    }
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        val buildType = "release"
+        val versionName = appVersionName
+        val apkDir = file("build/outputs/apk/$buildType")
+        val apkFile = apkDir.listFiles()?.find { it.name.endsWith(".apk") }
+        if (apkFile != null && apkFile.exists()) {
+            val releaseDir = layout.projectDirectory.dir("../release").asFile
+            if (!releaseDir.exists()) releaseDir.mkdirs()
+            val destination = file("${releaseDir.absolutePath}/ReverseBeat-v$versionName-release.apk")
+            apkFile.copyTo(destination, overwrite = true)
+            println("Release APK successfully copied to: ${destination.absolutePath}")
+        } else {
+            println("Warning: Release APK not found in outputs.")
         }
     }
 }
