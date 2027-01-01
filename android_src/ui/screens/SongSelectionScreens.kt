@@ -1,3 +1,7 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// ui/screens/SongSelectionScreens.kt
+// Song picker, audio analysis, clip selector timeline, and ready stages
+// ─────────────────────────────────────────────────────────────────────────────
 package com.reversebeat.ui.screens
 
 import androidx.compose.foundation.Canvas
@@ -6,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,9 +55,11 @@ import com.reversebeat.domain.model.Team
 import com.reversebeat.domain.model.UiState
 import com.reversebeat.ui.components.GhostButton
 import com.reversebeat.ui.components.GlassCard
+import com.reversebeat.ui.components.PersistentBottomBar
 import com.reversebeat.ui.components.PlayerIdentityLabel
 import com.reversebeat.ui.components.PrimaryButton
 import com.reversebeat.ui.components.ScreenHeader
+import com.reversebeat.ui.components.StepProgressIndicator
 import com.reversebeat.ui.components.TeamBadge
 import com.reversebeat.ui.theme.RbAccentPurple
 import com.reversebeat.ui.theme.RbBackground
@@ -60,6 +67,7 @@ import com.reversebeat.ui.theme.RbBorder
 import com.reversebeat.ui.theme.RbCard
 import com.reversebeat.ui.theme.RbGold
 import com.reversebeat.ui.theme.RbGreen
+import com.reversebeat.ui.theme.RbRadius
 import com.reversebeat.ui.theme.RbRed
 import com.reversebeat.ui.theme.RbTextMuted
 import com.reversebeat.ui.theme.RbTextPrimary
@@ -104,119 +112,174 @@ fun SongSelectionScreen(
         ?.filter { ClipSelectionRules.isValid(it, analysis.songDuration) }
         .orEmpty()
     val isAnalyzing = selection.analysisState is UiState.Loading
+    val currentStepNumber = when (selection.step) {
+        SongSelectionStep.ChooseSong -> 1
+        SongSelectionStep.ChooseClip -> 2
+        SongSelectionStep.Ready -> 3
+    }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(RbBackground)
-            .padding(horizontal = 20.dp)
-            .verticalScroll(rememberScrollState()),
+            .background(RbBackground),
     ) {
-        Spacer(Modifier.height(24.dp))
-        TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
-        Spacer(Modifier.height(8.dp))
-        ScreenHeader(
-            title = when (selection.step) {
-                SongSelectionStep.ChooseSong -> "🎵 انتخاب آهنگ"
-                SongSelectionStep.ChooseClip -> "✂️ انتخاب بخش چالش"
-                SongSelectionStep.Ready -> "✅ آمادهٔ شروع"
-            },
-            subtitle = when (selection.step) {
-                SongSelectionStep.ChooseSong -> "مرحلهٔ ۱ از ۳ · یک آهنگ انتخاب کنید"
-                SongSelectionStep.ChooseClip -> "مرحلهٔ ۲ از ۳ · بخشی را برای چالش انتخاب کنید"
-                SongSelectionStep.Ready -> "مرحلهٔ ۳ از ۳ · انتخاب نهایی را مرور کنید"
-            },
-        )
-        Spacer(Modifier.height(14.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 80.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Spacer(Modifier.height(24.dp))
+            TeamBadge(team = team, roundNumber = roundNumber, totalTurns = totalTurns)
+            Spacer(Modifier.height(8.dp))
 
-        TurnRolesCard(
-            team = team,
-            players = players,
-            imitator = imitator,
-            guesser = guesser,
-            judgePlayer = judgePlayer,
-            judgeSelectionMode = judgeSelectionMode,
-            selectedJudgeId = selectedJudgeId,
-            onSelectJudge = onSelectJudge,
-            onRandomJudge = onRandomJudge,
-        )
-        Spacer(Modifier.height(12.dp))
+            StepProgressIndicator(
+                currentStep = currentStepNumber,
+                totalSteps = 3,
+                stepTitles = listOf("انتخاب آهنگ", "انتخاب بخش", "تأیید نهایی"),
+            )
+            Spacer(Modifier.height(14.dp))
 
-        if (processingState is UiState.Loading) {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(
-                        color = RbAccentPurple,
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    Text("در حال آماده‌سازی راند…", color = RbTextPrimary, fontSize = 14.sp)
-                }
-            }
+            ScreenHeader(
+                title = when (selection.step) {
+                    SongSelectionStep.ChooseSong -> "🎵 انتخاب فایل آهنگ"
+                    SongSelectionStep.ChooseClip -> "✂️ انتخاب بخش چالش"
+                    SongSelectionStep.Ready -> "✅ آمادهٔ شروع نوبت"
+                },
+                subtitle = when (selection.step) {
+                    SongSelectionStep.ChooseSong -> "یک فایل صوتی انتخاب و تحلیل کنید."
+                    SongSelectionStep.ChooseClip -> "بخش ۸ ثانیه‌ای مورد نظر برای چالش را تنظیم کنید."
+                    SongSelectionStep.Ready -> "انتخاب‌های این نوبت را مرور و بازی را شروع کنید."
+                },
+            )
+            Spacer(Modifier.height(14.dp))
+
+            TurnRolesCard(
+                team = team,
+                players = players,
+                imitator = imitator,
+                guesser = guesser,
+                judgePlayer = judgePlayer,
+                judgeSelectionMode = judgeSelectionMode,
+                selectedJudgeId = selectedJudgeId,
+                onSelectJudge = onSelectJudge,
+                onRandomJudge = onRandomJudge,
+            )
             Spacer(Modifier.height(12.dp))
-        } else if (processingState is UiState.Error) {
-            GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbRed.copy(alpha = 0.5f)) {
-                Text(
-                    "کلیپ آماده نشد. انتخاب شما حفظ شده است؛ دوباره شروع کنید.",
-                    color = RbRed,
-                    fontSize = 13.sp,
+
+            if (processingState is UiState.Loading) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            color = RbAccentPurple,
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Text("در حال آماده‌سازی راند…", color = RbTextPrimary, fontSize = 14.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            } else if (processingState is UiState.Error) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbRed.copy(alpha = 0.5f)) {
+                    Text(
+                        "کلیپ آماده نشد. انتخاب شما حفظ شده است؛ دوباره شروع کنید.",
+                        color = RbRed,
+                        fontSize = 13.sp,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            when {
+                isAnalyzing -> AnalysisLoadingCard()
+                selection.analysisState is UiState.Error -> AnalysisErrorCard(
+                    message = selection.analysisState.message,
+                    onRetry = onRetryAnalysis,
+                    onPickSong = onPickSong,
+                )
+                selection.step == SongSelectionStep.ChooseSong -> ChooseSongStage(
+                    selection = selection,
+                    analysis = analysis,
+                    candidates = validCandidates,
+                    onPickSong = onPickSong,
+                    onAnalyze = onAnalyze,
+                    onRetryAnalysis = onRetryAnalysis,
+                    onResumeClipSelection = onResumeClipSelection,
+                )
+                selection.step == SongSelectionStep.ChooseClip -> ChooseClipStage(
+                    selection = selection,
+                    analysis = analysis,
+                    candidates = validCandidates,
+                    playerState = playerState,
+                    judgePlayer = judgePlayer,
+                    confirmationError = confirmationError,
+                    onPickSong = onPickSong,
+                    onReturnToSong = onReturnToSong,
+                    onCancelManualSelection = onCancelManualSelection,
+                    onPreviewClip = onPreviewClip,
+                    onStopPreview = onStopPreview,
+                    onSelectClip = onSelectClip,
+                    onAdjustClip = onAdjustClip,
+                    onConfirmClip = { confirmationError = !onConfirmClip() },
+                    onRetryAnalysis = onRetryAnalysis,
+                )
+                else -> ReadyStage(
+                    selection = selection,
+                    analysis = analysis,
+                    judgePlayer = judgePlayer,
+                    processingState = processingState,
+                    onReturnToSong = onReturnToSong,
+                    onShowClipEditor = onShowClipEditor,
+                    onCancelManualSelection = onCancelManualSelection,
+                    onStartRound = onStartRound,
                 )
             }
-            Spacer(Modifier.height(12.dp))
+
+            Spacer(Modifier.height(16.dp))
         }
 
-        when {
-            isAnalyzing -> AnalysisLoadingCard()
-            selection.analysisState is UiState.Error -> AnalysisErrorCard(
-                message = selection.analysisState.message,
-                onRetry = onRetryAnalysis,
-                onPickSong = onPickSong,
-            )
-            selection.step == SongSelectionStep.ChooseSong -> ChooseSongStage(
-                selection = selection,
-                analysis = analysis,
-                candidates = validCandidates,
-                onPickSong = onPickSong,
-                onAnalyze = onAnalyze,
-                onRetryAnalysis = onRetryAnalysis,
-                onResumeClipSelection = onResumeClipSelection,
-            )
-            selection.step == SongSelectionStep.ChooseClip -> ChooseClipStage(
-                selection = selection,
-                analysis = analysis,
-                candidates = validCandidates,
-                playerState = playerState,
-                judgePlayer = judgePlayer,
-                confirmationError = confirmationError,
-                onPickSong = onPickSong,
-                onReturnToSong = onReturnToSong,
-                onCancelManualSelection = onCancelManualSelection,
-                onPreviewClip = onPreviewClip,
-                onStopPreview = onStopPreview,
-                onSelectClip = onSelectClip,
-                onAdjustClip = onAdjustClip,
-                onConfirmClip = {
-                    confirmationError = !onConfirmClip()
-                },
-                onRetryAnalysis = onRetryAnalysis,
-            )
-            else -> ReadyStage(
-                selection = selection,
-                analysis = analysis,
-                judgePlayer = judgePlayer,
-                processingState = processingState,
-                onReturnToSong = onReturnToSong,
-                onShowClipEditor = onShowClipEditor,
-                onCancelManualSelection = onCancelManualSelection,
-                onStartRound = onStartRound,
-            )
+        // ── Sticky Persistent Bottom Action Bar ─────────────────────────────────
+        PersistentBottomBar(
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            when (selection.step) {
+                SongSelectionStep.ChooseSong -> {
+                    if (analysis != null && validCandidates.isNotEmpty()) {
+                        PrimaryButton("رفتن به انتخاب بخش ←", onClick = onResumeClipSelection)
+                    } else {
+                        PrimaryButton(
+                            text = "تحلیل آهنگ و یافتن بخش‌ها ←",
+                            onClick = onAnalyze,
+                            enabled = selection.selectedSong != null && !isAnalyzing,
+                        )
+                    }
+                }
+                SongSelectionStep.ChooseClip -> {
+                    PrimaryButton(
+                        text = "تأیید این بخش ←",
+                        onClick = { confirmationError = !onConfirmClip() },
+                        enabled = selection.selectedClip != null && judgePlayer != null,
+                    )
+                }
+                SongSelectionStep.Ready -> {
+                    PrimaryButton(
+                        text = if (processingState is UiState.Loading) "در حال آماده‌سازی…" else "شروع راند 🎵",
+                        onClick = onStartRound,
+                        enabled = selection.isClipConfirmed &&
+                            selection.selectedSong != null &&
+                            selection.selectedClip != null &&
+                            analysis != null &&
+                            judgePlayer != null &&
+                            processingState !is UiState.Loading,
+                    )
+                }
+            }
         }
-
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -233,34 +296,42 @@ private fun TurnRolesCard(
     onRandomJudge: () -> Boolean,
 ) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Text("نقش‌های این نوبت", color = RbTextMuted, fontSize = 11.sp)
-        PlayerIdentityLabel(imitator)
-        PlayerIdentityLabel(guesser)
+        Text("نقش‌های این نوبت", color = RbTextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column {
+                Text("تقلیدکننده", color = RbAccentPurple, fontSize = 11.sp)
+                PlayerIdentityLabel(imitator)
+            }
+            Column {
+                Text("حدس‌زن", color = RbTextMuted, fontSize = 11.sp)
+                PlayerIdentityLabel(guesser)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         if (players.size % 2 == 1) {
-            Text("داور ثابت بازی", color = RbGold, fontSize = 12.sp)
+            Text("داور ثابت بازی", color = RbGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             if (judgePlayer != null) PlayerIdentityLabel(judgePlayer)
         } else {
-            Text("داور از تیم‌های دیگر انتخاب می‌شود.", color = RbTextMuted, fontSize = 12.sp)
+            Text("داور از تیم‌های دیگر", color = RbTextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
             if (judgeSelectionMode == JudgeSelectionMode.MutualAgreement) {
                 players.filterNot { it.id in team.playerIds }.forEach { candidate ->
+                    val isSelected = candidate.id == selectedJudgeId
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(RbRadius.sm))
                             .background(
-                                if (candidate.id == selectedJudgeId) {
-                                    RbAccentPurple.copy(alpha = 0.16f)
-                                } else {
-                                    RbCard
-                                },
+                                if (isSelected) RbAccentPurple.copy(alpha = 0.16f) else RbCard
                             )
                             .clickable { onSelectJudge(candidate.id) }
-                            .padding(8.dp),
+                            .padding(vertical = 4.dp, horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         PlayerIdentityLabel(candidate, modifier = Modifier.weight(1f))
-                        if (candidate.id == selectedJudgeId) {
-                            Text("داور", color = RbGreen, fontSize = 12.sp)
+                        if (isSelected) {
+                            Text("✓ داور", color = RbGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -270,13 +341,15 @@ private fun TurnRolesCard(
                     onClick = { onRandomJudge() },
                 )
                 if (judgePlayer != null) {
-                    Text("داور انتخاب‌شده", color = RbGreen, fontSize = 12.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("داور انتخاب‌شده:", color = RbGreen, fontSize = 12.sp)
                     PlayerIdentityLabel(judgePlayer)
                 }
             }
         }
         if (judgePlayer == null) {
-            Text("برای ادامهٔ نوبت، ابتدا داور را انتخاب کنید.", color = RbRed, fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            Text("⚠️ برای ادامهٔ نوبت، ابتدا داور را انتخاب کنید.", color = RbRed, fontSize = 12.sp)
         }
     }
 }
@@ -291,51 +364,45 @@ private fun ChooseSongStage(
     onRetryAnalysis: () -> Unit,
     onResumeClipSelection: () -> Unit,
 ) {
-    ScreenHeader(title = "🎧 انتخاب آهنگ", subtitle = "فایل صوتی‌ای را انتخاب کنید که گروه می‌شناسد.")
-    Spacer(Modifier.height(10.dp))
-
     val song = selection.selectedSong
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         borderColor = if (song != null) RbAccentPurple.copy(alpha = 0.5f) else RbBorder,
     ) {
         Text(if (song == null) "هنوز آهنگی انتخاب نشده" else "آهنگ انتخاب‌شده", color = RbTextMuted, fontSize = 12.sp)
-        Text(song?.displayName ?: "MP3، WAV یا AAC", color = RbTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            song?.displayName ?: "فایل‌های MP3، WAV یا AAC",
+            color = RbTextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
         if (song != null && song.durationMs > 0L) {
-            Text("مدت: ${formatTime(song.durationMs / 1_000f)}", color = RbTextMuted, fontSize = 12.sp)
+            Text("مدت آهنگ: ${formatTime(song.durationMs / 1_000f)}", color = RbTextMuted, fontSize = 12.sp)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         GhostButton(
-            text = if (song == null) "انتخاب فایل آهنگ" else "انتخاب آهنگ دیگر",
+            text = if (song == null) "📁 انتخاب فایل آهنگ" else "📁 انتخاب آهنگ دیگر",
             onClick = onPickSong,
         )
     }
 
     Spacer(Modifier.height(10.dp))
     Text(
-        "بعد از انتخاب، آهنگ بررسی می‌شود تا بخش‌های مناسب برای چالش پیشنهاد شوند.",
+        "پس از انتخاب، الگوریتم هوشمند آهنگ را بررسی و بخش‌های کلامی مناسب برای چالش را پیشنهاد می‌دهد.",
         color = RbTextMuted,
-        fontSize = 13.sp,
+        fontSize = 12.sp,
     )
 
     if (analysis != null && candidates.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
         GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbGreen.copy(alpha = 0.4f)) {
-            Text("پیشنهادها آماده‌اند", color = RbGreen, fontWeight = FontWeight.SemiBold)
+            Text("✓ پیشنهادها آماده‌اند", color = RbGreen, fontWeight = FontWeight.Bold)
             Text("${candidates.size} بخش قابل انتخاب · مدت آهنگ ${formatTime(analysis.songDuration)}", color = RbTextMuted, fontSize = 12.sp)
         }
-        PrimaryButton("رفتن به انتخاب بخش ←", onClick = onResumeClipSelection)
     } else if (analysis != null) {
         Spacer(Modifier.height(10.dp))
         EmptyCandidatesCard()
-        PrimaryButton("تلاش دوباره", onClick = onRetryAnalysis)
-    } else {
-        Spacer(Modifier.height(12.dp))
-        PrimaryButton(
-            text = "تحلیل آهنگ و یافتن بخش‌ها ←",
-            onClick = onAnalyze,
-            enabled = song != null,
-        )
     }
 }
 
@@ -343,17 +410,17 @@ private fun ChooseSongStage(
 private fun AnalysisLoadingCard() {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CircularProgressIndicator(
                 color = RbAccentPurple,
-                modifier = Modifier.size(24.dp),
-                strokeWidth = 2.dp,
+                modifier = Modifier.size(28.dp),
+                strokeWidth = 3.dp,
             )
             Column {
-                Text("در حال بررسی آهنگ…", color = RbTextPrimary, fontSize = 14.sp)
-                Text("پیدا کردن بخش‌های مناسب ممکن است کمی طول بکشد.", color = RbTextMuted, fontSize = 12.sp)
+                Text("در حال بررسی آهنگ…", color = RbTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("شناسایی خطوط کلامی و تحلیل موج صوتی ممکن است چند ثانیه طول بکشد.", color = RbTextMuted, fontSize = 12.sp)
             }
         }
     }
@@ -366,18 +433,20 @@ private fun AnalysisErrorCard(
     onPickSong: () -> Unit,
 ) {
     GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbRed.copy(alpha = 0.5f)) {
-        Text("تحلیل کامل نشد", color = RbRed, fontWeight = FontWeight.SemiBold)
+        Text("تحلیل کامل نشد", color = RbRed, fontWeight = FontWeight.Bold)
         Text(message, color = RbTextMuted, fontSize = 13.sp)
-        Spacer(Modifier.height(8.dp))
-        PrimaryButton("تلاش دوباره", onClick = onRetry)
-        GhostButton("انتخاب آهنگ دیگر", onClick = onPickSong)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GhostButton("تلاش دوباره", onClick = onRetry, modifier = Modifier.weight(1f))
+            GhostButton("انتخاب آهنگ دیگر", onClick = onPickSong, modifier = Modifier.weight(1f))
+        }
     }
 }
 
 @Composable
 private fun EmptyCandidatesCard() {
     GlassCard(modifier = Modifier.fillMaxWidth(), borderColor = RbGold.copy(alpha = 0.45f)) {
-        Text("بخشی برای پیشنهاد پیدا نشد", color = RbGold, fontWeight = FontWeight.SemiBold)
+        Text("بخشی برای پیشنهاد پیدا نشد", color = RbGold, fontWeight = FontWeight.Bold)
         Text(
             "می‌توانید تحلیل را دوباره اجرا کنید یا آهنگ دیگری انتخاب کنید.",
             color = RbTextMuted,
@@ -406,13 +475,20 @@ private fun ChooseClipStage(
 ) {
     val song = selection.selectedSong
     GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Text("آهنگ چالش", color = RbTextMuted, fontSize = 11.sp)
-        Text(song?.displayName ?: "آهنگ انتخاب نشده", color = RbTextPrimary, fontSize = 14.sp)
-        if (analysis != null) {
-            Text("مدت آهنگ: ${formatTime(analysis.songDuration)}", color = RbTextMuted, fontSize = 12.sp)
-        }
-        if (!selection.isManualOverride) {
-            GhostButton("← بازگشت به انتخاب آهنگ", onClick = onReturnToSong)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("آهنگ انتخابی", color = RbTextMuted, fontSize = 11.sp)
+                Text(song?.displayName ?: "آهنگ انتخاب نشده", color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+            if (!selection.isManualOverride) {
+                OutlinedButton(onClick = onReturnToSong) {
+                    Text("← تغییر", fontSize = 12.sp)
+                }
+            }
         }
     }
 
@@ -420,31 +496,27 @@ private fun ChooseClipStage(
     if (result == null || candidates.isEmpty()) {
         Spacer(Modifier.height(12.dp))
         EmptyCandidatesCard()
-        PrimaryButton("تلاش دوباره", onClick = onRetryAnalysis)
-        if (!selection.isManualOverride) {
-            GhostButton("انتخاب آهنگ دیگر", onClick = onPickSong)
-        } else {
-            GhostButton("بازگشت به نوبت", onClick = onCancelManualSelection)
-        }
+        Spacer(Modifier.height(8.dp))
+        GhostButton("تلاش دوباره", onClick = onRetryAnalysis)
         return
     }
 
     Spacer(Modifier.height(12.dp))
     Text(
-        if (result.analysisSuccessful) {
-            "پیشنهاد خودکار آماده است؛ پیش‌نمایش کنید و در صورت تمایل گزینهٔ دیگری بردارید."
+        text = if (result.analysisSuccessful) {
+            "پیشنهاد خودکار آماده است؛ برای شنیدن پیش‌نمایش کلیک کنید یا بازه را تنظیم کنید."
         } else {
-            "این پیشنهادها تقریبی‌اند؛ برای شنیدن، پیش‌نمایش هر بخش را پخش کنید."
+            "پیشنهادها تقریبی‌اند؛ برای اطمینان پیش‌نمایش را گوش دهید."
         },
         color = RbTextMuted,
-        fontSize = 13.sp,
+        fontSize = 12.sp,
     )
     Spacer(Modifier.height(8.dp))
 
     result.bestClip?.takeIf { it in candidates }?.let { recommended ->
         ClipOptionCard(
             clip = recommended,
-            label = "پیشنهاد خودکار",
+            label = "🏆 پیشنهاد اصلی سیستم",
             isSelected = selection.selectedClip == recommended,
             isPlaying = playerState.isPlaying && selection.previewedClip == recommended,
             previewLoading = selection.previewState is UiState.Loading,
@@ -457,7 +529,8 @@ private fun ChooseClipStage(
 
     val alternatives = result.alternatives.filter { it in candidates }
     if (alternatives.isNotEmpty()) {
-        Text("گزینه‌های دیگر", color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text("سایر بخش‌های پیشنهادی", color = RbTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
         alternatives.forEachIndexed { index, clip ->
             ClipOptionCard(
                 clip = clip,
@@ -473,29 +546,6 @@ private fun ChooseClipStage(
         }
     }
 
-    selection.previewedClip?.let { previewed ->
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            borderColor = RbAccentPurple.copy(alpha = 0.4f),
-        ) {
-            Text("پیش‌نمایش: ${clipRange(previewed)}", color = RbAccentPurple, fontSize = 12.sp)
-            when (selection.previewState) {
-                UiState.Loading -> Text("در حال آماده‌سازی پیش‌نمایش…", color = RbTextMuted, fontSize = 12.sp)
-                is UiState.Error -> Text(selection.previewState.message, color = RbRed, fontSize = 12.sp)
-                is UiState.Success -> Text(
-                    if (playerState.isPlaying) "در حال پخش بخش اصلی آهنگ"
-                    else "پیش‌نمایش پایان یافت.",
-                    color = RbTextMuted,
-                    fontSize = 12.sp,
-                )
-                else -> Unit
-            }
-            if (selection.previewState is UiState.Loading || playerState.isPlaying) {
-                GhostButton("⏹ توقف پیش‌نمایش", onClick = onStopPreview)
-            }
-        }
-    }
-
     val selected = selection.selectedClip
     if (selected != null) {
         Spacer(Modifier.height(8.dp))
@@ -504,16 +554,19 @@ private fun ChooseClipStage(
                 when (selection.selectionSource) {
                     ClipSelectionSource.Recommended -> "بخش انتخابی · پیشنهاد خودکار"
                     ClipSelectionSource.Alternative -> "بخش انتخابی · جایگزین"
-                    ClipSelectionSource.Manual -> "بخش انتخابی · تنظیم‌شده توسط شما"
+                    ClipSelectionSource.Manual -> "بخش انتخابی · تنظیم دستی شما"
                     null -> "بخش انتخابی"
                 },
                 color = RbTextPrimary,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
             )
-            Text(clipRange(selected), color = RbAccentPurple, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(2.dp))
+            Text(clipRange(selected), color = RbAccentPurple, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("مدت کلیپ: ${formatTime(selected.durationSec)}", color = RbTextMuted, fontSize = 12.sp)
-            Spacer(Modifier.height(8.dp))
-            Text("برای جابه‌جایی، نوار را بکشید. طول کلیپ ثابت می‌ماند.", color = RbTextMuted, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("برای جابه‌جایی، روی نوار زیر بکشید:", color = RbTextMuted, fontSize = 11.sp)
+            Spacer(Modifier.height(4.dp))
+
             ClipTimeline(
                 clip = selected,
                 songDurationSec = result.songDuration,
@@ -523,41 +576,27 @@ private fun ChooseClipStage(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("شروع ${formatTime(selected.startSec)}", color = RbTextMuted, fontSize = 11.sp)
+                Text("شروع: ${formatTime(selected.startSec)}", color = RbTextMuted, fontSize = 11.sp)
                 Text(
-                    "پایان ${formatTime(selected.startSec + selected.durationSec)}",
+                    "پایان: ${formatTime(selected.startSec + selected.durationSec)}",
                     color = RbTextMuted,
                     fontSize = 11.sp,
                 )
             }
+            Spacer(Modifier.height(8.dp))
             val selectedPreviewActive = selection.previewedClip == selected &&
                 (selection.previewState is UiState.Loading || playerState.isPlaying)
             GhostButton(
-                text = if (selectedPreviewActive) {
-                    "⏹ توقف پیش‌نمایش"
-                } else {
-                    "▶ پیش‌نمایش بخش انتخابی · صدای اصلی"
-                },
+                text = if (selectedPreviewActive) "⏹ توقف پیش‌نمایش" else "▶ پیش‌نمایش بخش انتخابی (اصلی)",
                 onClick = {
                     if (selectedPreviewActive) onStopPreview() else onPreviewClip(selected)
                 },
             )
         }
         if (confirmationError) {
+            Spacer(Modifier.height(4.dp))
             Text("این بخش از محدودهٔ آهنگ خارج است؛ بخش دیگری انتخاب کنید.", color = RbRed, fontSize = 12.sp)
         }
-        PrimaryButton("تأیید این بخش ←", onClick = onConfirmClip)
-    } else {
-        Text("برای دیدن بازه و تنظیم دستی، ابتدا یک پیشنهاد را انتخاب کنید.", color = RbTextMuted, fontSize = 12.sp)
-    }
-
-    if (selection.isManualOverride) {
-        GhostButton("بازگشت به نوبت", onClick = onCancelManualSelection)
-    } else {
-        GhostButton("انتخاب آهنگ دیگر", onClick = onPickSong)
-    }
-    if (judgePlayer == null) {
-        Text("پیش از شروع راند، داور این نوبت را هم انتخاب کنید.", color = RbRed, fontSize = 12.sp)
     }
 }
 
@@ -581,16 +620,18 @@ private fun ClipOptionCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, color = if (isSelected) RbAccentPurple else RbTextPrimary, fontWeight = FontWeight.Medium)
-            if (isSelected) Text("منتخب", color = RbGreen, fontSize = 12.sp)
+            Text(label, color = if (isSelected) RbAccentPurple else RbTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (isSelected) Text("✓ منتخب", color = RbGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(2.dp))
         Text("${clipRange(clip)} · ${formatTime(clip.durationSec)}", color = RbTextMuted, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onSelect,
                 modifier = Modifier.weight(1f),
             ) {
-                Text(if (isSelected) "انتخاب‌شده" else "انتخاب این بخش")
+                Text(if (isSelected) "✓ انتخاب‌شده" else "انتخاب این بخش")
             }
             OutlinedButton(
                 onClick = if (isPlaying) onStopPreview else onPreview,
@@ -612,7 +653,7 @@ private fun ClipTimeline(
     val timelineModifier = Modifier
         .fillMaxWidth()
         .height(58.dp)
-        .clip(RoundedCornerShape(10.dp))
+        .clip(RoundedCornerShape(RbRadius.md))
         .pointerInput(songDurationSec, clip.durationSec) {
             val inset = 10.dp.toPx()
             val usableWidth = (size.width - 2 * inset).coerceAtLeast(1f)
@@ -633,14 +674,14 @@ private fun ClipTimeline(
     Canvas(timelineModifier) {
         drawRoundRect(
             color = RbCard,
-            cornerRadius = CornerRadius(10.dp.toPx()),
+            cornerRadius = CornerRadius(RbRadius.md.toPx()),
         )
         val inset = 10.dp.toPx()
         val trackWidth = (size.width - 2 * inset).coerceAtLeast(1f)
         val centerY = size.height / 2
         for (tick in 0..10) {
             val x = inset + trackWidth * tick / 10f
-            val tickHeight = if (tick % 5 == 0) 12.dp.toPx() else 6.dp.toPx()
+            val tickHeight = if (tick % 5 == 0) 14.dp.toPx() else 6.dp.toPx()
             drawLine(
                 color = RbTextMuted.copy(alpha = 0.45f),
                 start = Offset(x, centerY - tickHeight / 2),
@@ -656,7 +697,7 @@ private fun ClipTimeline(
             drawRoundRect(
                 color = RbAccentPurple.copy(alpha = 0.4f),
                 topLeft = Offset(left, centerY - 15.dp.toPx()),
-                size = Size((right - left).coerceAtLeast(3.dp.toPx()), 30.dp.toPx()),
+                size = Size((right - left).coerceAtLeast(4.dp.toPx()), 30.dp.toPx()),
                 cornerRadius = CornerRadius(8.dp.toPx()),
             )
             drawLine(
@@ -673,7 +714,7 @@ private fun ClipTimeline(
             )
             drawRoundRect(
                 color = RbBorder,
-                cornerRadius = CornerRadius(10.dp.toPx()),
+                cornerRadius = CornerRadius(RbRadius.md.toPx()),
                 style = Stroke(width = 1.dp.toPx()),
             )
         }
@@ -697,38 +738,29 @@ private fun ReadyStage(
         modifier = Modifier.fillMaxWidth(),
         borderColor = RbGreen.copy(alpha = 0.5f),
     ) {
-        Text("آمادهٔ شروع راند", color = RbGreen, fontWeight = FontWeight.SemiBold)
-        Text(song?.displayName ?: "آهنگ انتخابی", color = RbTextPrimary, fontSize = 15.sp)
+        Text("✓ آمادهٔ شروع نوبت", color = RbGreen, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(song?.displayName ?: "آهنگ انتخابی", color = RbTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         if ((song?.durationMs ?: 0L) > 0L) {
-            Text("مدت آهنگ: ${formatTime((song?.durationMs ?: 0L) / 1_000f)}", color = RbTextMuted, fontSize = 12.sp)
+            Text("مدت فایل: ${formatTime((song?.durationMs ?: 0L) / 1_000f)}", color = RbTextMuted, fontSize = 12.sp)
         }
+        Spacer(Modifier.height(4.dp))
         if (clip != null && analysis != null) {
-            Text("کلیپ ${clipRange(clip)} · ${formatTime(clip.durationSec)}", color = RbAccentPurple, fontSize = 14.sp)
+            Text("بخش چالش: ${clipRange(clip)} (${formatTime(clip.durationSec)})", color = RbAccentPurple, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(4.dp))
         if (judgePlayer != null) {
-            Text("داور: ${judgePlayer.name}", color = RbGold, fontSize = 12.sp)
+            Text("داور این نوبت: ${judgePlayer.name}", color = RbGold, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         } else {
-            Text("ابتدا داور این نوبت را انتخاب کنید.", color = RbRed, fontSize = 12.sp)
+            Text("⚠️ ابتدا داور این نوبت را انتخاب کنید.", color = RbRed, fontSize = 12.sp)
         }
     }
     Spacer(Modifier.height(10.dp))
-    GhostButton("ویرایش بخش انتخابی", onClick = onShowClipEditor)
+    GhostButton("✏️ ویرایش بخش انتخابی", onClick = onShowClipEditor)
     if (!selection.isManualOverride) {
-        GhostButton("← بازگشت به انتخاب آهنگ", onClick = onReturnToSong)
+        Spacer(Modifier.height(6.dp))
+        GhostButton("← انتخاب آهنگ دیگر", onClick = onReturnToSong)
     }
-    if (selection.isManualOverride) {
-        GhostButton("لغو و بازگشت به نوبت", onClick = onCancelManualSelection)
-    }
-    PrimaryButton(
-        text = if (processingState is UiState.Loading) "در حال آماده‌سازی…" else "شروع راند 🎵",
-        onClick = onStartRound,
-        enabled = selection.isClipConfirmed &&
-            song != null &&
-            clip != null &&
-            analysis != null &&
-            judgePlayer != null &&
-            processingState !is UiState.Loading,
-    )
 }
 
 private fun clipRange(clip: ClipInfo): String =
