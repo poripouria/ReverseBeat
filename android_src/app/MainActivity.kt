@@ -85,6 +85,7 @@ import com.reversebeat.ui.components.GhostButton
 import com.reversebeat.ui.components.PrimaryButton
 import com.reversebeat.ui.theme.RbBackground
 import com.reversebeat.ui.theme.RbTextPrimary
+import com.reversebeat.ui.theme.RbTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -94,13 +95,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            androidx.compose.runtime.CompositionLocalProvider(
-                LocalLayoutDirection provides LayoutDirection.Rtl
-            ) {
-                ProvideTextStyle(TextStyle(textAlign = TextAlign.Start, textDirection = TextDirection.Rtl)) {
-                    Surface(modifier = Modifier.fillMaxSize(), color = RbBackground) {
-                        Box(modifier = Modifier.systemBarsPadding()) {
-                            ReverseBeatRoot()
+            RbTheme {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Rtl
+                ) {
+                    ProvideTextStyle(TextStyle(textAlign = TextAlign.Start, textDirection = TextDirection.Rtl)) {
+                        Surface(modifier = Modifier.fillMaxSize(), color = RbBackground) {
+                            Box(modifier = Modifier.systemBarsPadding()) {
+                                ReverseBeatRoot()
+                            }
                         }
                     }
                 }
